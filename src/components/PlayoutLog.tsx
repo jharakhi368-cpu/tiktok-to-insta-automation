@@ -22,7 +22,7 @@ function Row({
       type="button"
       onClick={() => onSelect(v.id)}
       title={v.error ?? v.caption.slice(0, 120)}
-      className={`grid w-full grid-cols-[52px_minmax(0,1fr)_auto] items-center gap-2.5 border-b border-line px-4 py-2.5 text-left transition-colors ${
+      className={`flex flex-col gap-1.5 border-b border-line px-4 py-3 text-left transition-colors sm:grid sm:grid-cols-[52px_minmax(0,1fr)_auto] sm:items-center sm:gap-2.5 sm:py-2.5 ${
         flash ? "animate-[stamp_.4s_ease-out]" : ""
       } ${selected ? "bg-raise" : "hover:bg-panel"}`}
     >
@@ -97,7 +97,7 @@ export default function PlayoutLog({
         }
       />
 
-      <div className="grid grid-cols-[52px_minmax(0,1fr)_auto] gap-2.5 border-b border-line bg-sunken px-4 py-1.5">
+      <div className="hidden grid-cols-[52px_minmax(0,1fr)_auto] gap-2.5 border-b border-line bg-sunken px-4 py-1.5 sm:grid">
         <span className="label">Time</span>
         <span className="label">Clip</span>
         <span className="label">St</span>
