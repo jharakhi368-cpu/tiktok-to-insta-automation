@@ -15,6 +15,7 @@ import type { VideoDTO } from "@/lib/types";
 import { COVER_X, TAGS, countdown, dateLabel, hhmm } from "@/lib/ui";
 import { SectionHead, Toggle } from "./bits";
 import TimeSet from "./TimeSet";
+import ReelayFrame from "./ReelayFrame";
 
 type Props = {
   video: VideoDTO | null;
@@ -214,7 +215,7 @@ export default function EditBay({
               <span
                 className={`flex h-[18px] w-[18px] items-center justify-center rounded-full font-mono text-[10px] ${
                   active
-                    ? "bg-amber text-white"
+                    ? "bg-amber text-[#12110f]"
                     : done
                       ? "bg-onair/20 text-onair"
                       : "bg-sunken text-muted"
@@ -267,24 +268,39 @@ export default function EditBay({
                 preload="metadata"
                 className="h-full w-full bg-black object-contain"
               />
-            ) : (
+            ) : hasVideo ? (
               <>
                 <img
                   src={coverSrc}
                   alt={video.title}
-                  className="h-full w-full object-cover transition-[object-position] duration-150 ease-out"
-                  style={{ objectPosition: custom ? "50% 50%" : `${COVER_X[frame] ?? 40}% 50%` }}
+                  className="poster-in h-full w-full object-cover"
+                  style={{ objectPosition: "50% 50%" }}
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/45" />
                 <div className="absolute inset-x-0 bottom-0 p-3">
-                  <div className="font-mono text-[10px] tracking-[0.1em] text-amber">
+                  <div className="text-[10px] font-semibold tracking-[0.12em] text-champagne">
                     @yourhandle
                   </div>
-                  <div className="mt-1 line-clamp-3 text-[13px] font-medium leading-snug text-white drop-shadow">
+                  <div className="mt-1 line-clamp-3 text-[13px] font-medium leading-snug text-ink drop-shadow">
                     {caption.split("\n")[0]?.trim() || "your caption shows up here"}
                   </div>
                 </div>
               </>
+            ) : (
+              <div className="absolute inset-0">
+                <ReelayFrame
+                  label={
+                    video.origin === "manual"
+                      ? "Uploaded - ready to edit"
+                      : "Downloading from TikTok"
+                  }
+                />
+                <div className="absolute inset-x-0 bottom-0 p-3">
+                  <div className="text-center text-[12.5px] leading-snug text-muted">
+                    {caption.split("\n")[0]?.trim() || "Cover appears once the video lands"}
+                  </div>
+                </div>
+              </div>
             )}
 
             {hasVideo && custom && !playing ? (
@@ -367,7 +383,7 @@ export default function EditBay({
                     {i === frame && !custom ? (
                       <span className="absolute inset-0 border-2 border-amber" />
                     ) : null}
-                    <span className="absolute bottom-0 left-0.5 font-mono text-[8px] text-white/70">
+                    <span className="absolute bottom-0 left-0.5 font-mono text-[8px] text-[#12110f]/70">
                       {i === 0 ? "OG" : i + 1}
                     </span>
                   </div>
@@ -537,7 +553,7 @@ export default function EditBay({
                 <button
                   type="button"
                   onClick={() => setPickCustom(true)}
-                  className="flex items-center justify-between border border-amber/60 bg-amber/10 px-4 py-4 text-left text-amber transition-colors hover:bg-amber hover:text-white"
+                  className="flex items-center justify-between border border-amber/60 bg-amber/10 px-4 py-4 text-left text-amber transition-colors hover:bg-amber hover:text-[#12110f]"
                 >
                   <span className="text-[15px] font-semibold">Schedule post</span>
                   <CalendarClock size={16} />
@@ -546,7 +562,7 @@ export default function EditBay({
                   type="button"
                   onClick={postNow}
                   disabled={busy}
-                  className="flex items-center justify-between border border-onair/50 bg-onair/10 px-4 py-4 text-left text-onair transition-colors hover:bg-onair hover:text-white disabled:opacity-50"
+                  className="flex items-center justify-between border border-onair/50 bg-onair/10 px-4 py-4 text-left text-onair transition-colors hover:bg-onair hover:text-[#12110f] disabled:opacity-50"
                 >
                   <span className="text-[15px] font-semibold">
                     {busy ? "Posting…" : "Post now"}
@@ -647,7 +663,7 @@ export default function EditBay({
                     type="button"
                     onClick={() => onPublish(id!)}
                     disabled={busy}
-                    className="mt-4 border border-fault/60 px-4 py-2.5 text-[13px] font-semibold tracking-[-0.01em] text-fault transition-colors hover:bg-fault hover:text-white disabled:opacity-50"
+                    className="mt-4 border border-fault/60 px-4 py-2.5 text-[13px] font-semibold tracking-[-0.01em] text-fault transition-colors hover:bg-fault hover:text-[#12110f] disabled:opacity-50"
                   >
                     {busy ? "Trying…" : "Try again"}
                   </button>

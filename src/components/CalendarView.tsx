@@ -141,7 +141,7 @@ export default function CalendarView() {
                   onClick={() => setSelected(k)}
                   className={`relative flex aspect-square flex-col items-center justify-center rounded-full transition-all duration-200 ${
                     isToday
-                      ? "bg-amber text-white shadow-[0_6px_18px_-8px_rgba(0,113,227,.9)]"
+                      ? "bg-amber text-[#12110f] shadow-[0_8px_22px_-10px_rgba(217,199,167,.5)]"
                       : isSel
                         ? "bg-amber/15 text-amber"
                         : "text-ink hover:bg-white/70"
@@ -161,7 +161,7 @@ export default function CalendarView() {
                     }`}
                   />
                   {posts.length > 1 && !isToday ? (
-                    <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-amber text-[9px] font-bold text-white">
+                    <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-amber text-[9px] font-bold text-[#12110f]">
                       {posts.length}
                     </span>
                   ) : null}

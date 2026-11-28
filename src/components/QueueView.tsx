@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowUpRight, Zap } from "lucide-react";
 import { useConsole } from "./console-context";
 import { Pill, SectionHead } from "./bits";
+import ReelayFrame from "./ReelayFrame";
 import { COVER_X, countdown, dateLabel, dur, hhmm } from "@/lib/ui";
 
 const QUICK = [
@@ -43,16 +44,22 @@ export default function QueueView() {
           <div className="relative aspect-[9/16] w-[130px] overflow-hidden border border-line bg-black">
             {next ? (
               <>
-                <img
-                  src={next.coverImage ?? next.thumb}
-                  alt=""
-                  className="h-full w-full object-cover"
-                  style={{
-                    objectPosition: next.coverImage
-                      ? "50% 50%"
-                      : `${COVER_X[next.coverFrame] ?? 40}% 50%`,
-                  }}
-                />
+                {next.assetUrl ? (
+                  <img
+                    src={next.coverImage ?? next.thumb}
+                    alt=""
+                    className="h-full w-full object-cover"
+                    style={{
+                      objectPosition: next.coverImage
+                        ? "50% 50%"
+                        : `${COVER_X[next.coverFrame] ?? 40}% 50%`,
+                    }}
+                  />
+                ) : (
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <ReelayFrame compact label="Processing" />
+                  </div>
+                )}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent" />
               </>
             ) : (
@@ -132,7 +139,7 @@ export default function QueueView() {
           }
         />
 
-        <div className="grid grid-cols-[64px_minmax(0,1fr)_auto] gap-3 border-b border-line bg-sunken px-3 py-2">
+        <div className="hidden grid-cols-[64px_minmax(0,1fr)_auto] gap-3 border-b border-line bg-sunken px-3 py-2 sm:grid">
           <span className="label">Time</span>
           <span className="label">Video</span>
           <span className="label">Actions</span>
@@ -146,7 +153,7 @@ export default function QueueView() {
           scheduled.map((v) => (
             <div
               key={v.id}
-              className={`lift grid grid-cols-[64px_minmax(0,1fr)_auto] items-center gap-3 border-b border-line px-3 py-3 ${
+              className={`lift flex flex-col gap-3 border-b border-line px-3 py-3 sm:grid sm:grid-cols-[64px_minmax(0,1fr)_auto] sm:items-center ${
                 flashId === v.id ? "animate-[stamp_.4s_ease-out]" : "hover:bg-panel"
               }`}
             >
@@ -276,7 +283,7 @@ export default function QueueView() {
                 <Link
                   href="/"
                   onClick={() => setSelectedId(v.id)}
-                  className="border border-amber/60 bg-amber/10 px-2.5 py-1.5 text-[12px] font-semibold tracking-[0.01em] text-amber transition-colors hover:bg-amber hover:text-white"
+                  className="border border-amber/60 bg-amber/10 px-2.5 py-1.5 text-[12px] font-semibold tracking-[0.01em] text-amber transition-colors hover:bg-amber hover:text-[#12110f]"
                 >
                   Open in console
                 </Link>

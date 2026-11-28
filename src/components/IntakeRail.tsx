@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Link2, Upload } from "lucide-react";
 import { useConsole } from "./console-context";
 import { Pill, SectionHead } from "./bits";
+import ReelayFrame from "./ReelayFrame";
 import { COVER_X, dur, relative } from "@/lib/ui";
 
 /**
@@ -74,6 +75,7 @@ export default function IntakeRail({
     durationSec: number;
     status: string;
     createdAt: string;
+    assetUrl: string | null;
   }[];
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -212,7 +214,8 @@ export default function IntakeRail({
                     sel ? "bg-amber" : "bg-transparent"
                   }`}
                 />
-                <img
+                {v.assetUrl ? (
+            <img
                   src={v.coverImage ?? v.thumb}
                   alt=""
                   className={`h-[58px] w-[40px] shrink-0 rounded-lg border border-line object-cover ${
@@ -224,6 +227,11 @@ export default function IntakeRail({
                       : `${COVER_X[v.coverFrame] ?? 40}% 50%`,
                   }}
                 />
+            ) : (
+              <span className="flex h-[58px] w-[40px] shrink-0 items-center justify-center rounded-lg border border-line">
+                <ReelayFrame compact />
+              </span>
+            )}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13px] font-semibold leading-tight">
                     {v.title}

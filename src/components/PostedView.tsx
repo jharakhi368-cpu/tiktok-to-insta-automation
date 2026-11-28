@@ -95,7 +95,7 @@ export default function PostedView() {
                 type="button"
                 onClick={() => publish(v.id)}
                 disabled={busy}
-                className="flex items-center gap-1.5 border border-fault/60 px-3 py-1.5 text-[12px] font-semibold tracking-[0.01em] text-fault transition-colors hover:bg-fault hover:text-white disabled:opacity-50"
+                className="flex items-center gap-1.5 border border-fault/60 px-3 py-1.5 text-[12px] font-semibold tracking-[0.01em] text-fault transition-colors hover:bg-fault hover:text-[#12110f] disabled:opacity-50"
               >
                 <RotateCcw size={12} /> Retry
               </button>

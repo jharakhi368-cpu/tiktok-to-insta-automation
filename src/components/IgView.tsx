@@ -344,7 +344,7 @@ export default function IgView() {
                   <div className="font-mono text-[9px] tracking-[0.1em] text-amber">
                     @{ig?.username ?? "yourhandle"}
                   </div>
-                  <div className="mt-1 line-clamp-3 text-[12px] leading-snug text-white">
+                  <div className="mt-1 line-clamp-3 text-[12px] leading-snug text-[#12110f]">
                     30 seconds of fire. The wok never sleeps. 🍳
                   </div>
                 </div>
