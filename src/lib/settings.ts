@@ -25,6 +25,9 @@ export const KEYS = {
  */
 const cache = new Map<string, string | null>();
 const SYSTEM = "__system__"; // cache slot for keys read without a request context
+
+/** Owner for settings written before per-account storage existed. */
+const LEGACY_OWNER = "00000000-0000-0000-0000-000000000000";
 const ck = (key: string, userId?: string | null) => `${userId ?? SYSTEM}:${key}`;
 
 
@@ -58,6 +61,20 @@ async function ownerFor(userId?: string | null): Promise<string | null> {
  * never land under the synthetic id again. Returns null only when no account
  * exists at all, in which case the write is skipped rather than corrupted.
  */
+/** The first-created account owns the pre-migration global (legacy) settings. */
+async function isPrimaryAccount(scope: string): Promise<boolean> {
+  try {
+    const rows = await db
+      .select({ id: users.id })
+      .from(users)
+      .orderBy(asc(users.createdAt), asc(users.id))
+      .limit(1);
+    return rows[0]?.id === scope;
+  } catch {
+    return false;
+  }
+}
+
 export async function getSetting(
   key: string,
   userId?: string | null,
@@ -72,7 +89,18 @@ export async function getSetting(
       .from(settings)
       .where(and(eq(settings.userId, scope), eq(settings.key, key)))
       .limit(1);
-    const value = rows[0]?.value ?? null;
+    let value = rows[0]?.value ?? null;
+    // Only the primary (first) account inherits pre-migration legacy settings;
+    // any other account must own its own, so a second account can never read
+    // the first one's key. Writes never target LEGACY_OWNER, so it is not clobbered.
+    if (value === null && scope !== LEGACY_OWNER && (await isPrimaryAccount(scope))) {
+      const legacy = await db
+        .select({ value: settings.value })
+        .from(settings)
+        .where(and(eq(settings.userId, LEGACY_OWNER), eq(settings.key, key)))
+        .limit(1);
+      value = legacy[0]?.value ?? null;
+    }
     cache.set(cacheKey, value);
     return value;
   } catch {
@@ -133,6 +161,17 @@ export async function getMany(
       out[r.key] = r.value;
       cache.set(ck(r.key, userId), r.value);
     }
+    const missing = keys.filter((k) => out[k] === null);
+    if (missing.length && scope !== LEGACY_OWNER && (await isPrimaryAccount(scope))) {
+      const legacy = await db
+        .select({ key: settings.key, value: settings.value })
+        .from(settings)
+        .where(and(eq(settings.userId, LEGACY_OWNER), inArray(settings.key, missing)));
+      for (const r of legacy) {
+        out[r.key] = r.value;
+        cache.set(ck(r.key, userId), r.value);
+      }
+    }
     return out;
   } catch {
     for (const k of keys) out[k] = cache.get(ck(k, userId)) ?? null;
@@ -162,3 +201,4 @@ export async function absoluteUrl(asset: string | null | undefined): Promise<str
   if (/^https?:\/\//i.test(asset)) return asset;
   return `${await publicOrigin()}${asset.startsWith("/") ? "" : "/"}${asset}`;
 }
+
