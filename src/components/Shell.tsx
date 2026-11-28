@@ -13,16 +13,16 @@ function Frame({ children, variant }: { children: ReactNode; variant: "console" 
       {/* ambient colour that the glass surfaces refract */}
       <div
         aria-hidden="true"
-        className="blob -left-40 top-[-10%] h-[460px] w-[460px] bg-[#0071e3]/22"
+        className="blob -left-40 top-[-10%] h-[460px] w-[460px] bg-[#d9c7a7]/9"
       />
       <div
         aria-hidden="true"
-        className="blob -right-32 top-[35%] h-[420px] w-[420px] bg-[#1f9d4a]/16"
+        className="blob -right-32 top-[35%] h-[420px] w-[420px] bg-[#8b7bb5]/9"
         style={{ animationDelay: "-9s" }}
       />
       <div
         aria-hidden="true"
-        className="blob left-[30%] bottom-[-15%] h-[380px] w-[380px] bg-[#e1306c]/12"
+        className="blob left-[30%] bottom-[-15%] h-[380px] w-[380px] bg-[#d9c7a7]/5"
         style={{ animationDelay: "-17s" }}
       />
       <StatusBar now={now} env={env} videos={videos} fault={fault} />

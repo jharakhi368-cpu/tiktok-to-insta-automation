@@ -58,8 +58,8 @@ export default function Nav() {
   };
 
   return (
-    <nav className="sticky top-0 z-30 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 glass border-b border-line px-5">
-      <div className="flex flex-wrap">
+    <nav className="sticky top-0 z-30 flex shrink-0 items-center justify-between gap-x-4 glass border-b border-line px-3 sm:px-5">
+      <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {ITEMS.map((it, i) => {
           const active = path === it.href;
           const count = counts[it.href];
@@ -68,7 +68,7 @@ export default function Nav() {
               key={it.href}
               href={it.href}
               style={{ animationDelay: `${i * 45}ms` }}
-              className={`group relative animate-[rise_.45s_cubic-bezier(.22,.61,.36,1)_both] px-5 py-4 transition-colors duration-200 ${
+              className={`group relative animate-[rise_.45s_cubic-bezier(.22,.61,.36,1)_both] shrink-0 whitespace-nowrap px-3 py-4 transition-colors duration-200 sm:px-5 ${
                 active ? "text-ink" : "text-muted hover:text-ink"
               }`}
             >
