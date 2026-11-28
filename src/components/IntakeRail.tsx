@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { Link2, Upload } from "lucide-react";
 import { useConsole } from "./console-context";
-import { Pill, SectionHead } from "./bits";
+import { ClipThumb, Pill, SectionHead } from "./bits";
 import ReelayFrame from "./ReelayFrame";
 import { COVER_X, dur, relative } from "@/lib/ui";
 
@@ -215,7 +215,7 @@ export default function IntakeRail({
                   }`}
                 />
                 {v.assetUrl ? (
-            <img
+            <ClipThumb
                   src={v.coverImage ?? v.thumb}
                   alt=""
                   className={`h-[58px] w-[40px] shrink-0 rounded-lg border border-line object-cover ${

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { STATUS, type Tone } from "@/lib/ui";
 
 const TONE: Record<Tone, string> = {
@@ -94,5 +94,36 @@ export function Toggle({
         />
       </span>
     </button>
+  );
+}
+
+/**
+ * Clip thumbnail with a graceful fallback.
+ *
+ * A cover URL can 404 (e.g. the stored file was lost on a redeploy), which
+ * renders a broken image icon. This swaps to the stock fallback once instead,
+ * so the list never shows broken media.
+ */
+export function ClipThumb({
+  src,
+  alt = "",
+  className = "",
+  style,
+}: {
+  src: string;
+  alt?: string;
+  className?: string;
+  style?: CSSProperties;
+}) {
+  const [failed, setFailed] = useState(false);
+  const resolved = failed ? "/images/v1.jpg" : src;
+  return (
+    <img
+      src={resolved}
+      alt={alt}
+      className={className}
+      style={style}
+      onError={() => setFailed(true)}
+    />
   );
 }

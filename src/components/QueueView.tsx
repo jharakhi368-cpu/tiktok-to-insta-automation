@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowUpRight, Zap } from "lucide-react";
 import { useConsole } from "./console-context";
-import { Pill, SectionHead } from "./bits";
+import { ClipThumb, Pill, SectionHead } from "./bits";
 import ReelayFrame from "./ReelayFrame";
 import { COVER_X, countdown, dateLabel, dur, hhmm } from "@/lib/ui";
 
@@ -45,7 +45,7 @@ export default function QueueView() {
             {next ? (
               <>
                 {next.assetUrl ? (
-                  <img
+                  <ClipThumb
                     src={next.coverImage ?? next.thumb}
                     alt=""
                     className="h-full w-full object-cover"
