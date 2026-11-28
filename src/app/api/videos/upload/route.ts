@@ -1,5 +1,7 @@
-import { promises as fs } from "fs";
+import fsNs from "fs";
 import path from "path";
+import { Readable } from "stream";
+import { pipeline } from "stream/promises";
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { videos } from "@/db/schema";
@@ -8,6 +10,7 @@ import { ensureBotRunning } from "@/lib/telegram";
 import { requireUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 const EXT_BY_TYPE: Record<string, string> = {
   "video/mp4": "mp4",
@@ -56,16 +59,27 @@ export async function POST(req: Request) {
         { status: 400 },
       );
     }
-    if (file.size === 0) {
+    const declared = Number(req.headers.get("content-length") ?? 0);
+    if (declared === 0) {
       return NextResponse.json({ error: "The file is empty." }, { status: 400 });
     }
 
     const id = crypto.randomUUID();
     const ext = EXT_BY_TYPE[file.type] ?? file.name.split(".").pop()?.toLowerCase() ?? "mp4";
 
+    // Stream straight to disk. Buffering via arrayBuffer() materialises the
+    // whole file in memory and the framework caps bodies at ~10MB; streaming
+    // lifts both the size ceiling and the memory pressure.
     const dir = path.join(process.cwd(), ".media");
-    await fs.mkdir(dir, { recursive: true });
-    await fs.writeFile(path.join(dir, `${id}.${ext}`), Buffer.from(await file.arrayBuffer()));
+    await fsNs.promises.mkdir(dir, { recursive: true });
+    const dest = path.join(dir, `${id}.${ext}`);
+    await pipeline(Readable.fromWeb(file.stream() as never), fsNs.createWriteStream(dest));
+
+    const stat = await fsNs.promises.stat(dest);
+    if (stat.size < 1024) {
+      await fsNs.promises.rm(dest, { force: true });
+      return NextResponse.json({ error: "The file was too short to be a video." }, { status: 400 });
+    }
 
     // a poster frame extracted by the browser, so the list isn't a stock photo
     let thumb = FALLBACK_THUMBS[Math.floor(Math.random() * FALLBACK_THUMBS.length)];
@@ -75,8 +89,8 @@ export async function POST(req: Request) {
       const bytes = Buffer.from(b64, "base64");
       if (bytes.length > 1_000) {
         const coverDir = path.join(process.cwd(), ".uploads");
-        await fs.mkdir(coverDir, { recursive: true });
-        await fs.writeFile(path.join(coverDir, `${id}.jpg`), bytes);
+        await fsNs.promises.mkdir(coverDir, { recursive: true });
+        await fsNs.promises.writeFile(path.join(coverDir, `${id}.jpg`), bytes);
         thumb = `/api/videos/${id}/cover?v=${Date.now()}`;
       }
     }
