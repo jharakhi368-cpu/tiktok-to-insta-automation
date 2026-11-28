@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, like, lte, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, like, lt, lte, sql } from "drizzle-orm";
 import { checkZernioPost } from "./zernio";
 import { db } from "@/db";
 import { videos, type Video } from "@/db/schema";
@@ -191,10 +191,56 @@ export async function clearHistory(scope: "history" | "all" = "history"): Promis
 }
 
 /** Scheduler tick: publish everything that is due and armed. */
-export async function runTick(): Promise<{ due: number; published: number }> {
+/**
+ * Rows created before any account existed — owned by nothing.
+ */
+const UNOWNED = "00000000-0000-0000-0000-000000000000";
+
+/**
+ * How long an unowned clip stays visible in the inbox. Your own clips are
+ * never touched — only rows with no owning account are swept.
+ */
+export const RETENTION_MINUTES = 10;
+
+/**
+ * Drop unowned clips older than the retention window. These are the throwaway
+ * entries that pile up from tests and stray links; anything belonging to an
+ * account is left alone.
+ *
+ * Returns how many rows were removed.
+ */
+export async function pruneUnowned(): Promise<number> {
+  const cutoff = new Date(Date.now() - RETENTION_MINUTES * 60_000);
+  const removed = await db
+    .delete(videos)
+    .where(
+      and(
+        // unowned: no account to preserve
+        eq(videos.userId, UNOWNED),
+        // never touch something the operator scheduled or is publishing
+        inArray(videos.status, ["intake", "ready", "failed"]),
+        lt(videos.createdAt, cutoff),
+      ),
+    )
+    .returning({ id: videos.id });
+  return removed.length;
+}
+
+export async function runTick(): Promise<{
+  due: number;
+  published: number;
+  pruned: number;
+}> {
   await ensureSeed();
   await ensureBotRunning();
   await primeIg();
+
+  // keep the inbox uncluttered — sweep unowned clips on every tick
+  const pruned = await pruneUnowned();
+  if (pruned > 0) {
+    void notifyChat(`🧹 Cleared ${pruned} old clip${pruned > 1 ? "s" : ""} from your videos`);
+  }
+
   const now = new Date();
   // atomic claim — the browser tick and the server interval must never both
   // pick up the same clip, or it would post twice
@@ -241,5 +287,5 @@ export async function runTick(): Promise<{ due: number; published: number }> {
     }
   }
 
-  return { due: due.length, published };
+  return { due: due.length, published, pruned };
 }
