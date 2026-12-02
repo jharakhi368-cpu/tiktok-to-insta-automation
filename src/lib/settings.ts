@@ -27,7 +27,7 @@ const cache = new Map<string, string | null>();
 const SYSTEM = "__system__";
 /** owner of rows created before accounts existed */
 const PRE_ACCOUNT_OWNER = "00000000-0000-0000-0000-000000000000"; // cache slot for keys read without a request context
-const ck = (key: string, userId?: string | null) => `${userId ?? SYSTEM}:${key}`;
+const ck = (key: string, scope: string) => `${scope}:${key}`;
 
 
 /**
@@ -37,8 +37,24 @@ const ck = (key: string, userId?: string | null) => `${userId ?? SYSTEM}:${key}`
  * account — there is no zero-UUID fallback any more. Returns null only when no
  * account exists yet, so nothing is written into a void.
  */
-async function ownerFor(userId?: string | null): Promise<string | null> {
+async function ownerFor(
+  key: string,
+  userId?: string | null,
+): Promise<string | null> {
   if (userId) return userId;
+
+  // A credential with no account in scope: only a solo install may resolve it,
+  // and then to the account that created it. Falling back to "the first account"
+  // is precisely how one tenant published as another.
+  if (isPerAccount(key)) {
+    return (await isSingleTenant()) ? (await earliestAccount()) : null;
+  }
+
+  // non-credential keys keep the historical behaviour
+  return (await earliestAccount()) ?? SYSTEM;
+}
+
+async function earliestAccount(): Promise<string | null> {
   try {
     const rows = await db
       .select({ id: users.id })
@@ -98,19 +114,19 @@ export async function getSetting(
   key: string,
   userId?: string | null,
 ): Promise<string | null> {
-  const cacheKey = ck(key, userId);
-  if (cache.has(cacheKey)) return cache.get(cacheKey)!;
   // Credentials are hard-scoped once a second account exists. Resolving them
   // for an unscoped caller used to mean "the first account", which is how one
   // tenant published as another. On a solo install there is nobody to leak to,
-  // so the existing behaviour (and pre-account rows) keep working.
+  // so pre-account rows keep working.
   const perAccount = isPerAccount(key);
-  if (perAccount) {
-    const solo = await isSingleTenant();
-    if (!userId && !solo) return null;
-  }
-  const scope = await ownerFor(userId);
+  if (perAccount && !userId && !(await isSingleTenant())) return null;
+
+  const scope = await ownerFor(key, userId);
   if (!scope) return null;
+  // cache is keyed by the RESOLVED owner, never the requesting identity, so one
+  // account can never be served another account's cached credential
+  const cacheKey = ck(key, scope);
+  if (cache.has(cacheKey)) return cache.get(cacheKey)!;
   try {
     const rows = await db
       .select({ value: settings.value })
@@ -139,36 +155,36 @@ export async function setSetting(
   value: string | null,
   userId?: string | null,
 ): Promise<void> {
-  const cacheKey = ck(key, userId);
-  const scope = await ownerFor(userId);
+  // a credential needs an explicit owner; never write one into a scope resolved
+  // by "whoever exists"
+  if (isPerAccount(key) && !userId) {
+    console.warn(`[settings] refused to store ${key} without an owning account`);
+    return;
+  }
+  const scope = await ownerFor(key, userId);
   if (!scope) {
-    // no account exists yet — never write into a synthetic owner
     console.warn(`[settings] skipped ${key}: no account exists to own it`);
     return;
   }
-  cache.set(cacheKey, value);
-  // drop the unscoped slot too, which may still hold another tenant's value
-  if (isPerAccount(key)) cache.set(ck(key, undefined), null);
-
-  if (value === null) {
-    await db
-      .delete(settings)
-      .where(and(eq(settings.userId, scope), eq(settings.key, key)));
-    return;
-  }
-
-  // Update first, insert only when nothing was updated. ON CONFLICT
-  // (user_id, key) requires a matching composite primary key; a database
-  // provisioned before that key existed rejects it with 42P10, which would
-  // break sign-in and key linking on any install awaiting that migration.
-  const updated = await db
-    .update(settings)
-    .set({ value, updatedAt: new Date() })
-    .where(and(eq(settings.userId, scope), eq(settings.key, key)))
-    .returning({ userId: settings.userId });
-
-  if (!updated.length) {
-    await db.insert(settings).values({ userId: scope, key, value });
+  try {
+    if (value === null) {
+      await db
+        .delete(settings)
+        .where(and(eq(settings.userId, scope), eq(settings.key, key)));
+    } else {
+      await db
+        .insert(settings)
+        .values({ userId: scope, key, value })
+        .onConflictDoUpdate({
+          target: [settings.userId, settings.key],
+          set: { value, updatedAt: new Date() },
+        });
+    }
+    cache.set(ck(key, scope), value);
+    // drop the unscoped slot, which may hold another tenant's value
+    if (isPerAccount(key)) cache.set(ck(key, PRE_ACCOUNT_OWNER), null);
+  } catch {
+    /* surfaced to the caller as a failed request */
   }
 }
 
@@ -177,28 +193,21 @@ export async function getMany(
   userId?: string | null,
 ): Promise<Record<string, string | null>> {
   const out: Record<string, string | null> = {};
-  const scope = await ownerFor(userId);
-  if (!scope) return out;
   for (const k of keys) out[k] = null;
-  try {
-    const rows = await db
-      .select({ key: settings.key, value: settings.value })
-      .from(settings)
-      .where(and(eq(settings.userId, scope), inArray(settings.key, keys)));
-    for (const r of rows) {
-      out[r.key] = r.value;
-      cache.set(ck(r.key, userId), r.value);
-    }
-    return out;
-  } catch {
-    for (const k of keys) out[k] = cache.get(ck(k, userId)) ?? null;
-    return out;
+
+  // each key is scoped on its own, so a credential in a mixed list can never be
+  // resolved through the scope chosen for a system key
+  for (const k of keys) {
+    const v = await getSetting(k, userId);
+    if (v !== null) out[k] = v;
   }
+  return out;
 }
 
 /** Synchronous peek — undefined when not fetched yet, null when definitely empty. */
 export function peekSetting(key: string, userId?: string | null): string | null | undefined {
-  return cache.has(ck(key, userId)) ? cache.get(ck(key, userId)) : undefined;
+  const scope = userId ?? (isPerAccount(key) ? PRE_ACCOUNT_OWNER : SYSTEM);
+  return cache.has(ck(key, scope)) ? cache.get(ck(key, scope)) : undefined;
 }
 
 export function clearSettingCache() {

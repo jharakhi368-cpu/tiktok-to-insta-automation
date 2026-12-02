@@ -60,7 +60,29 @@ export function envState(userId?: string | null) {
 export type EnvState = ReturnType<typeof envState>;
 
 /** Publish one record and write the outcome back — never throws, never sticks. */
+const PRE_ACCOUNT_OWNER = "00000000-0000-0000-0000-000000000000";
+
+/** A clip with no owning account must never borrow whoever linked a key first. */
+export function isUnowned(ownerId?: string | null): boolean {
+  return !ownerId || ownerId === PRE_ACCOUNT_OWNER;
+}
+
 export async function publishVideo(v: Video): Promise<Video> {
+  if (isUnowned(v.userId)) {
+    const message =
+      "This clip has no owner, so it cannot be published — add it while signed in.";
+    try {
+      const [blocked] = await db
+        .update(videos)
+        .set({ status: "failed", error: message })
+        .where(eq(videos.id, v.id))
+        .returning();
+      return blocked ?? { ...v, status: "failed", error: message };
+    } catch {
+      return { ...v, status: "failed", error: message };
+    }
+  }
+
   try {
     // a redeploy wipes local files — re-fetch the video and cover if they're gone
     let current = v;
