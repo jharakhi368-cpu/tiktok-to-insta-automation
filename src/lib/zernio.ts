@@ -53,11 +53,22 @@ export type ZernioInput = {
 };
 
 /** Account-scoped: each account holds its own key and account id. */
+/**
+ * Publishing credentials for one account.
+ *
+ * Per-account only — never falls back to the global scope, because a global
+ * `zernio_account_id` is a real Instagram account. Resolving it for a
+ * different user would publish their reel onto someone else's feed.
+ *
+ * `process.env` credentials are shared-server-wide by design (single-tenant
+ * deployment); the database lookup is what must stay scoped.
+ */
 export async function zernioConfig(userId?: string | null): Promise<ZernioCfg | null> {
+  if (!userId) return null; // no owner → no credentials to publish with
   const key = (await getSetting(KEYS.zKey, userId)) || process.env.ZERNIO_API_KEY || null;
   const accountId =
     (await getSetting(KEYS.zAccount, userId)) || process.env.ZERNIO_ACCOUNT_ID || null;
-  return key && accountId ? { key, accountId } : null;
+  return key && accountId ? { key, accountId, userId } : null;
 }
 
 export function zernioReady(userId?: string | null): boolean {
@@ -243,9 +254,12 @@ function terminalResult(post: any, id: string): PublishResult | null {
 }
 
 /** Used by the scheduler to finish posts that were still "publishing". */
-export async function checkZernioPost(mediaId: string): Promise<PublishResult | null> {
+export async function checkZernioPost(
+  mediaId: string,
+  userId?: string | null,
+): Promise<PublishResult | null> {
   const id = String(mediaId).replace(/^ZER-/, "");
-  const cfg = await zernioConfig();
+  const cfg = await zernioConfig(userId);
   if (!cfg || !id) return null;
   const post = await readPost(cfg.key, id);
   if (!post) return null;

@@ -19,6 +19,7 @@ const GRAPH = "https://graph.facebook.com/v21.0";
 export type IgConfig = { token: string; userId: string };
 
 export async function igConfig(who?: string | null): Promise<IgConfig | null> {
+  if (!who) return null; // per-account only, no global fallback
   const token = (await getSetting(KEYS.igToken, who)) || process.env.IG_ACCESS_TOKEN || null;
   const userId = (await getSetting(KEYS.igUserId, who)) || process.env.IG_BUSINESS_ACCOUNT_ID || null;
   return token && userId ? { token, userId } : null;
@@ -26,6 +27,7 @@ export async function igConfig(who?: string | null): Promise<IgConfig | null> {
 
 /** Which publisher is wired up: Zernio (no Meta app) or the Graph API. */
 export function igProvider(who?: string | null): "zernio" | "graph" | null {
+  if (!who) return null; // per-account only
   if (zernioReady(who)) return "zernio";
   const t = peekSetting(KEYS.igToken, who) ?? process.env.IG_ACCESS_TOKEN ?? null;
   const u = peekSetting(KEYS.igUserId, who) ?? process.env.IG_BUSINESS_ACCOUNT_ID ?? null;
@@ -38,6 +40,7 @@ export function igReady(who?: string | null): boolean {
 }
 
 export async function primeIg(who?: string | null): Promise<void> {
+  if (!who) return; // per-account only, no global fallback
   await Promise.all([igConfig(who), primeZernio(who)]);
 }
 
@@ -126,7 +129,7 @@ export async function publishToInstagram(input: {
   firstComment?: boolean;
 }): Promise<PublishResult> {
   // Zernio first — one POST, no Meta app, no container polling
-  const z = await zernioConfig();
+  const z = await zernioConfig(input.userId);
   if (z) return publishViaZernio(z, input as Parameters<typeof publishViaZernio>[1]);
 
   const cfg = await igConfig(input.userId);
