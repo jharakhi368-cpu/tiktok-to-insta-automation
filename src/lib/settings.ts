@@ -1,6 +1,6 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { settings } from "@/db/schema";
+import { settings, users } from "@/db/schema";
 
 export const KEYS = {
   tgToken: "telegram_bot_token",
@@ -44,6 +44,9 @@ export const SYSTEM_KEYS = new Set<string>([
 /** Scope that holds system keys. No credential is ever stored here. */
 export const SYSTEM_SCOPE = "00000000-0000-0000-0000-000000000000";
 
+/** Owner of rows written before accounts existed. Same id as SYSTEM_SCOPE by design. */
+export const PRE_ACCOUNT_OWNER = SYSTEM_SCOPE;
+
 const cache = new Map<string, string | null>();
 
 /** Cache is keyed by the RESOLVED owner, so one account can never read
@@ -58,12 +61,35 @@ const ck = (key: string, scope: string) => `${scope}:${key}`;
  *                   never the shared scope, never "whoever signed up first".
  * - anything else → the caller, else the shared scope
  */
+/** True when the install has exactly one account (a solo deployment). */
+let soloCache: { value: boolean; at: number } | null = null;
+
+export async function isSingleTenant(): Promise<boolean> {
+  const now = Date.now();
+  if (soloCache && now - soloCache.at < 60_000) return soloCache.value;
+  try {
+    const rows = await db.select({ id: users.id }).from(users).limit(2);
+    const value = rows.length <= 1;
+    soloCache = { value, at: now };
+    return value;
+  } catch {
+    // if we cannot tell, assume multi-tenant: never leak across accounts
+    return false;
+  }
+}
+
 async function ownerFor(
   key: string,
   userId?: string | null,
 ): Promise<string | null> {
   if (SYSTEM_KEYS.has(key)) return SYSTEM_SCOPE;
-  if (PER_ACCOUNT_KEYS.has(key)) return userId ?? null;
+  if (PER_ACCOUNT_KEYS.has(key)) {
+    if (userId) return userId;
+    // A solo install may still hold credentials written before accounts existed.
+    // With a second account present this returns null instead of guessing, which
+    // is what stopped one tenant publishing as another.
+    return (await isSingleTenant()) ? PRE_ACCOUNT_OWNER : null;
+  }
   return userId ?? SYSTEM_SCOPE;
 }
 
@@ -83,7 +109,22 @@ export async function getSetting(
       .from(settings)
       .where(and(eq(settings.userId, scope), eq(settings.key, key)))
       .limit(1);
-    const value = rows[0]?.value ?? null;
+    let value = rows[0]?.value ?? null;
+
+    // A solo install may hold credentials written before accounts existed, so a
+    // miss in the caller's own scope falls back to the shared row. With two or
+    // more accounts this never fires, which is what keeps tenants apart.
+    if (value === null && PER_ACCOUNT_KEYS.has(key) && scope !== PRE_ACCOUNT_OWNER) {
+      if (await isSingleTenant()) {
+        const legacy = await db
+          .select({ value: settings.value })
+          .from(settings)
+          .where(and(eq(settings.userId, PRE_ACCOUNT_OWNER), eq(settings.key, key)))
+          .limit(1);
+        value = legacy[0]?.value ?? null;
+      }
+    }
+
     cache.set(cacheKey, value);
     return value;
   } catch {
@@ -131,29 +172,9 @@ export async function getMany(
   userId?: string | null,
 ): Promise<Record<string, string | null>> {
   const out: Record<string, string | null> = {};
-  for (const k of keys) out[k] = null;
-
-  const scoped = new Map<string, string[]>();
-  for (const k of keys) {
-    const scope = await ownerFor(k, userId);
-    if (!scope) continue; // credential with no account in scope → stays null
-    scoped.set(scope, [...(scoped.get(scope) ?? []), k]);
-  }
-
-  for (const [scope, group] of scoped) {
-    try {
-      const rows = await db
-        .select({ key: settings.key, value: settings.value })
-        .from(settings)
-        .where(and(eq(settings.userId, scope), inArray(settings.key, group)));
-      for (const r of rows) {
-        out[r.key] = r.value;
-        cache.set(ck(r.key, scope), r.value);
-      }
-    } catch {
-      /* leave those keys null rather than falling back to another scope */
-    }
-  }
+  // delegate to getSetting so every key follows ONE resolution path, including
+  // the solo-install pre-account fallback; a single shared scope would leak
+  for (const k of keys) out[k] = await getSetting(k, userId);
   return out;
 }
 
