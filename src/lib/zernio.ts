@@ -17,7 +17,13 @@
 
 import { promises as fs } from "fs";
 import path from "path";
-import { KEYS, getSetting, peekSetting, setSetting } from "./settings";
+import {
+  KEYS,
+  getSetting,
+  isSingleTenant,
+  peekSetting,
+  setSetting,
+} from "./settings";
 import type { PublishResult } from "./instagram";
 import { findMediaPath } from "./tiktok";
 
@@ -54,10 +60,15 @@ export type ZernioInput = {
 
 /** Account-scoped: each account holds its own key and account id. */
 export async function zernioConfig(userId?: string | null): Promise<ZernioCfg | null> {
-  const key = (await getSetting(KEYS.zKey, userId)) || process.env.ZERNIO_API_KEY || null;
+  const ownKey = await getSetting(KEYS.zKey, userId);
+  const ownAccount = await getSetting(KEYS.zAccount, userId);
+  // environment defaults are a single-tenant convenience; once a second
+  // account exists they would let it publish with the owner's credentials
+  const shared = await isSingleTenant();
+  const key = ownKey || (shared ? process.env.ZERNIO_API_KEY || null : null);
   const accountId =
-    (await getSetting(KEYS.zAccount, userId)) || process.env.ZERNIO_ACCOUNT_ID || null;
-  return key && accountId ? { key, accountId } : null;
+    ownAccount || (shared ? process.env.ZERNIO_ACCOUNT_ID || null : null);
+  return key && accountId ? { key, accountId, userId: userId ?? null } : null;
 }
 
 export function zernioReady(userId?: string | null): boolean {
@@ -243,9 +254,12 @@ function terminalResult(post: any, id: string): PublishResult | null {
 }
 
 /** Used by the scheduler to finish posts that were still "publishing". */
-export async function checkZernioPost(mediaId: string): Promise<PublishResult | null> {
+export async function checkZernioPost(
+  mediaId: string,
+  userId?: string | null,
+): Promise<PublishResult | null> {
   const id = String(mediaId).replace(/^ZER-/, "");
-  const cfg = await zernioConfig();
+  const cfg = await zernioConfig(userId);
   if (!cfg || !id) return null;
   const post = await readPost(cfg.key, id);
   if (!post) return null;

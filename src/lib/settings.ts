@@ -24,7 +24,9 @@ export const KEYS = {
  * user reads the global scope, which is where system settings live.
  */
 const cache = new Map<string, string | null>();
-const SYSTEM = "__system__"; // cache slot for keys read without a request context
+const SYSTEM = "__system__";
+/** owner of rows created before accounts existed */
+const PRE_ACCOUNT_OWNER = "00000000-0000-0000-0000-000000000000"; // cache slot for keys read without a request context
 const ck = (key: string, userId?: string | null) => `${userId ?? SYSTEM}:${key}`;
 
 
@@ -58,12 +60,55 @@ async function ownerFor(userId?: string | null): Promise<string | null> {
  * never land under the synthetic id again. Returns null only when no account
  * exists at all, in which case the write is skipped rather than corrupted.
  */
+/**
+ * Keys that belong to ONE account. They must never resolve for a caller with
+ * no account in scope, nor from a deployment-level default once a second
+ * account exists — otherwise one tenant publishes with another tenant's
+ * Zernio key and Instagram destination.
+ */
+export const PER_ACCOUNT_KEYS = new Set<string>([
+  KEYS.zKey,
+  KEYS.zAccount,
+  KEYS.igToken,
+  KEYS.igUserId,
+  KEYS.igUsername,
+  KEYS.resendKey,
+]);
+
+export function isPerAccount(key: string): boolean {
+  return PER_ACCOUNT_KEYS.has(key);
+}
+
+/** True when the install has exactly one account (a solo deployment). */
+let singleTenant: { value: boolean; at: number } | null = null;
+export async function isSingleTenant(): Promise<boolean> {
+  const now = Date.now();
+  if (singleTenant && now - singleTenant.at < 60_000) return singleTenant.value;
+  try {
+    const rows = await db.select({ id: users.id }).from(users).limit(2);
+    const value = rows.length <= 1;
+    singleTenant = { value, at: now };
+    return value;
+  } catch {
+    return true;
+  }
+}
+
 export async function getSetting(
   key: string,
   userId?: string | null,
 ): Promise<string | null> {
   const cacheKey = ck(key, userId);
   if (cache.has(cacheKey)) return cache.get(cacheKey)!;
+  // Credentials are hard-scoped once a second account exists. Resolving them
+  // for an unscoped caller used to mean "the first account", which is how one
+  // tenant published as another. On a solo install there is nobody to leak to,
+  // so the existing behaviour (and pre-account rows) keep working.
+  const perAccount = isPerAccount(key);
+  if (perAccount) {
+    const solo = await isSingleTenant();
+    if (!userId && !solo) return null;
+  }
   const scope = await ownerFor(userId);
   if (!scope) return null;
   try {
@@ -72,7 +117,16 @@ export async function getSetting(
       .from(settings)
       .where(and(eq(settings.userId, scope), eq(settings.key, key)))
       .limit(1);
-    const value = rows[0]?.value ?? null;
+    let value = rows[0]?.value ?? null;
+    // solo installs may still hold credentials written before accounts existed
+    if (value === null && perAccount && (await isSingleTenant())) {
+      const legacy = await db
+        .select({ value: settings.value })
+        .from(settings)
+        .where(and(eq(settings.userId, PRE_ACCOUNT_OWNER), eq(settings.key, key)))
+        .limit(1);
+      value = legacy[0]?.value ?? null;
+    }
     cache.set(cacheKey, value);
     return value;
   } catch {
@@ -93,6 +147,8 @@ export async function setSetting(
     return;
   }
   cache.set(cacheKey, value);
+  // drop the unscoped slot too, which may still hold another tenant's value
+  if (isPerAccount(key)) cache.set(ck(key, undefined), null);
 
   if (value === null) {
     await db
