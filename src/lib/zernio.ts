@@ -16,6 +16,7 @@
  */
 
 import { promises as fs } from "fs";
+import { isPrimaryAccount } from "./primary-account";
 import path from "path";
 import { KEYS, getSetting, peekSetting, setSetting } from "./settings";
 import type { PublishResult } from "./instagram";
@@ -36,7 +37,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const POLL_TRIES = Number(process.env.ZERNIO_POLL_TRIES ?? 12);
 const POLL_MS = Number(process.env.ZERNIO_POLL_MS ?? 3000);
 
-export type ZernioCfg = { key: string; accountId: string; userId?: string | null };
+export type ZernioCfg = { key: string; accountId: string; userId: string };
 export type ZernioAccount = { id: string; username?: string; platform?: string };
 
 export type ZernioInput = {
@@ -53,21 +54,64 @@ export type ZernioInput = {
 };
 
 /** Account-scoped: each account holds its own key and account id. */
+
+/** True when this account is the earliest-created one (single-tenant installs). */
+
 export async function zernioConfig(userId?: string | null): Promise<ZernioCfg | null> {
-  const key = (await getSetting(KEYS.zKey, userId)) || process.env.ZERNIO_API_KEY || null;
-  const accountId =
-    (await getSetting(KEYS.zAccount, userId)) || process.env.ZERNIO_ACCOUNT_ID || null;
-  return key && accountId ? { key, accountId } : null;
+  // credentials are strictly per account — no owner, no credentials
+  if (!userId) return null;
+  const key = await getSetting(KEYS.zKey, userId);
+  const accountId = await getSetting(KEYS.zAccount, userId);
+  if (key && accountId) return { key, accountId, userId };
+
+  // Environment credentials belong to whoever configured the host. Letting any
+  // account fall back to them would post one user's reels to another user's
+  // Instagram, so they are only honoured for the primary (earliest) account —
+  // i.e. a single-tenant install still works, a multi-tenant one cannot leak.
+  if (!process.env.ZERNIO_API_KEY || !process.env.ZERNIO_ACCOUNT_ID) return null;
+  if (!(await isPrimaryAccount(userId))) return null;
+  return {
+    key: process.env.ZERNIO_API_KEY,
+    accountId: process.env.ZERNIO_ACCOUNT_ID,
+    userId,
+  };
 }
 
 export function zernioReady(userId?: string | null): boolean {
-  const key = peekSetting(KEYS.zKey, userId) ?? process.env.ZERNIO_API_KEY ?? null;
-  const acct = peekSetting(KEYS.zAccount, userId) ?? process.env.ZERNIO_ACCOUNT_ID ?? null;
+  // no account in scope -> not ready (we never guess another account's)
+  if (!userId) return false;
+  const key = peekSetting(KEYS.zKey, userId) ?? null;
+  const acct = peekSetting(KEYS.zAccount, userId) ?? null;
   return Boolean(key && acct);
 }
 
+/**
+ * Warm the readiness cache for an account.
+ *
+ * Environment credentials belong to whoever configured the host, so they are
+ * primed only for the primary (earliest) account. A second account on the same
+ * install must link its own key in /ig — otherwise it would silently publish to
+ * the host owner's Instagram.
+ */
+
+/** Mirror env credentials into the per-account readiness cache (primary only). */
+async function primeEnvIntoCache(userId: string): Promise<void> {
+  // getSetting caches by resolved scope; prime by writing the in-process cache
+  // through the same key the readiness check peeks.
+  const { primeSettingCache } = await import("./settings");
+  primeSettingCache(KEYS.zKey, process.env.ZERNIO_API_KEY!, userId);
+  primeSettingCache(KEYS.zAccount, process.env.ZERNIO_ACCOUNT_ID!, userId);
+}
+
 export async function primeZernio(userId?: string | null): Promise<void> {
-  await zernioConfig(userId);
+  if (!userId) return;
+  const own = await getSetting(KEYS.zKey, userId);
+  const ownAcct = await getSetting(KEYS.zAccount, userId);
+  if (own && ownAcct) return; // already stored; getSetting primed the cache
+
+  if (!process.env.ZERNIO_API_KEY || !process.env.ZERNIO_ACCOUNT_ID) return;
+  if (!(await isPrimaryAccount(userId))) return;
+  await primeEnvIntoCache(userId);
 }
 
 async function zFetch(pathname: string, key: string, init?: RequestInit) {
@@ -243,9 +287,12 @@ function terminalResult(post: any, id: string): PublishResult | null {
 }
 
 /** Used by the scheduler to finish posts that were still "publishing". */
-export async function checkZernioPost(mediaId: string): Promise<PublishResult | null> {
+export async function checkZernioPost(
+  mediaId: string,
+  userId?: string | null,
+): Promise<PublishResult | null> {
   const id = String(mediaId).replace(/^ZER-/, "");
-  const cfg = await zernioConfig();
+  const cfg = await zernioConfig(userId);
   if (!cfg || !id) return null;
   const post = await readPost(cfg.key, id);
   if (!post) return null;

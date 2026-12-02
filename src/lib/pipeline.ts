@@ -61,6 +61,25 @@ export type EnvState = ReturnType<typeof envState>;
 
 /** Publish one record and write the outcome back — never throws, never sticks. */
 export async function publishVideo(v: Video): Promise<Video> {
+  // A clip with no owning account must never be published: credentials are
+  // per account, and there is no safe default. Refuse loudly instead of
+  // borrowing whoever linked a key first.
+  const UNOWNED = "00000000-0000-0000-0000-000000000000";
+  if (!v.userId || v.userId === UNOWNED) {
+    const message =
+      "This clip has no owner, so it cannot be published — add it while signed in.";
+    try {
+      const [blocked] = await db
+        .update(videos)
+        .set({ status: "failed", error: message })
+        .where(eq(videos.id, v.id))
+        .returning();
+      return blocked ?? { ...v, status: "failed", error: message };
+    } catch {
+      return { ...v, status: "failed", error: message };
+    }
+  }
+
   try {
     // a redeploy wipes local files — re-fetch the video and cover if they're gone
     let current = v;
@@ -269,7 +288,7 @@ export async function runTick(): Promise<{
     .where(and(eq(videos.status, "publishing"), like(videos.igMediaId, "ZER-%")));
 
   for (const row of inFlight) {
-    const res = await checkZernioPost(row.igMediaId!);
+    const res = await checkZernioPost(row.igMediaId!, row.userId);
     if (!res) continue;
     if (res.ok) {
       await db

@@ -7,6 +7,7 @@
  */
 
 import { KEYS, getSetting, peekSetting } from "./settings";
+import { isPrimaryAccount } from "./primary-account";
 import {
   primeZernio,
   publishViaZernio,
@@ -19,16 +20,28 @@ const GRAPH = "https://graph.facebook.com/v21.0";
 export type IgConfig = { token: string; userId: string };
 
 export async function igConfig(who?: string | null): Promise<IgConfig | null> {
-  const token = (await getSetting(KEYS.igToken, who)) || process.env.IG_ACCESS_TOKEN || null;
-  const userId = (await getSetting(KEYS.igUserId, who)) || process.env.IG_BUSINESS_ACCOUNT_ID || null;
-  return token && userId ? { token, userId } : null;
+  // credentials are per account; without one we do not borrow another's
+  if (!who) return null;
+  const token = await getSetting(KEYS.igToken, who);
+  const userId = await getSetting(KEYS.igUserId, who);
+  if (token && userId) return { token, userId };
+
+  // env credentials belong to whoever configured the host: honoured only for
+  // the primary account, so a second account cannot post to their Instagram
+  if (!process.env.IG_ACCESS_TOKEN || !process.env.IG_BUSINESS_ACCOUNT_ID) return null;
+  if (!(await isPrimaryAccount(who))) return null;
+  return {
+    token: process.env.IG_ACCESS_TOKEN,
+    userId: process.env.IG_BUSINESS_ACCOUNT_ID,
+  };
 }
 
 /** Which publisher is wired up: Zernio (no Meta app) or the Graph API. */
 export function igProvider(who?: string | null): "zernio" | "graph" | null {
+  if (!who) return null;
   if (zernioReady(who)) return "zernio";
-  const t = peekSetting(KEYS.igToken, who) ?? process.env.IG_ACCESS_TOKEN ?? null;
-  const u = peekSetting(KEYS.igUserId, who) ?? process.env.IG_BUSINESS_ACCOUNT_ID ?? null;
+  const t = peekSetting(KEYS.igToken, who) ?? null;
+  const u = peekSetting(KEYS.igUserId, who) ?? null;
   return t && u ? "graph" : null;
 }
 
@@ -126,7 +139,7 @@ export async function publishToInstagram(input: {
   firstComment?: boolean;
 }): Promise<PublishResult> {
   // Zernio first — one POST, no Meta app, no container polling
-  const z = await zernioConfig();
+  const z = await zernioConfig(input.userId);
   if (z) return publishViaZernio(z, input as Parameters<typeof publishViaZernio>[1]);
 
   const cfg = await igConfig(input.userId);
