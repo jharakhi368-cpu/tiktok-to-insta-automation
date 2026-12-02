@@ -269,7 +269,7 @@ export async function runTick(): Promise<{
     .where(and(eq(videos.status, "publishing"), like(videos.igMediaId, "ZER-%")));
 
   for (const row of inFlight) {
-    const res = await checkZernioPost(row.igMediaId!);
+    const res = await checkZernioPost(row.igMediaId!, row.userId);
     if (!res) continue;
     if (res.ok) {
       await db
