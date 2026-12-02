@@ -25,6 +25,25 @@ export const KEYS = {
  */
 const cache = new Map<string, string | null>();
 const SYSTEM = "__system__"; // cache slot for keys read without a request context
+/**
+ * Keys written before accounts existed (or by the bot/scheduler, which have no
+ * request context) live under this id. Reads fall back to it so an existing
+ * Zernio key is still found; writes always resolve a real account instead.
+ */
+const SYSTEM_LEGACY = "00000000-0000-0000-0000-000000000000";
+
+/**
+ * Keys a signed-in account may inherit from the pre-account legacy scope.
+ * Publishing credentials only — never system or Telegram keys, which belong to
+ * the shared bot/scheduler and are global by design.
+ */
+const LEGACY_CLAIMABLE = new Set([
+  "ig_access_token",
+  "ig_business_account_id",
+  "ig_username",
+  "zernio_api_key",
+  "zernio_account_id",
+]);
 const ck = (key: string, userId?: string | null) => `${userId ?? SYSTEM}:${key}`;
 
 
@@ -67,12 +86,26 @@ export async function getSetting(
   const scope = await ownerFor(userId);
   if (!scope) return null;
   try {
+    // Account scope first. Keys written before accounts existed still live in
+    // the global scope, so fall back rather than reporting "not configured"
+    // for a key that is actually present.
     const rows = await db
       .select({ value: settings.value })
       .from(settings)
       .where(and(eq(settings.userId, scope), eq(settings.key, key)))
       .limit(1);
-    const value = rows[0]?.value ?? null;
+    if (rows.length) {
+      const value = rows[0].value;
+      cache.set(cacheKey, value);
+      return value;
+    }
+    if (scope === SYSTEM) return null;
+    const legacy = await db
+      .select({ value: settings.value })
+      .from(settings)
+      .where(and(eq(settings.userId, SYSTEM_LEGACY), eq(settings.key, key)))
+      .limit(1);
+    const value = legacy[0]?.value ?? null;
     cache.set(cacheKey, value);
     return value;
   } catch {
@@ -93,27 +126,19 @@ export async function setSetting(
     return;
   }
   cache.set(cacheKey, value);
-
   if (value === null) {
     await db
       .delete(settings)
       .where(and(eq(settings.userId, scope), eq(settings.key, key)));
     return;
   }
-
-  // Update first, insert only when nothing was updated. ON CONFLICT
-  // (user_id, key) requires a matching composite primary key; a database
-  // provisioned before that key existed rejects it with 42P10, which would
-  // break sign-in and key linking on any install awaiting that migration.
-  const updated = await db
-    .update(settings)
-    .set({ value, updatedAt: new Date() })
-    .where(and(eq(settings.userId, scope), eq(settings.key, key)))
-    .returning({ userId: settings.userId });
-
-  if (!updated.length) {
-    await db.insert(settings).values({ userId: scope, key, value });
-  }
+  await db
+    .insert(settings)
+    .values({ userId: scope, key, value })
+    .onConflictDoUpdate({
+      target: [settings.userId, settings.key],
+      set: { value, updatedAt: new Date() },
+    });
 }
 
 export async function getMany(
@@ -132,6 +157,17 @@ export async function getMany(
     for (const r of rows) {
       out[r.key] = r.value;
       cache.set(ck(r.key, userId), r.value);
+    }
+    const missing = keys.filter((k) => out[k] === null);
+    if (missing.length && scope !== SYSTEM_LEGACY) {
+      const legacy = await db
+        .select({ key: settings.key, value: settings.value })
+        .from(settings)
+        .where(and(eq(settings.userId, SYSTEM_LEGACY), inArray(settings.key, missing)));
+      for (const r of legacy) {
+        out[r.key] = r.value;
+        cache.set(ck(r.key, userId), r.value);
+      }
     }
     return out;
   } catch {

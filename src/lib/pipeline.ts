@@ -233,7 +233,6 @@ export async function runTick(): Promise<{
 }> {
   await ensureSeed();
   await ensureBotRunning();
-  await primeIg();
 
   // keep the inbox uncluttered — sweep unowned clips on every tick
   const pruned = await pruneUnowned();
@@ -269,7 +268,7 @@ export async function runTick(): Promise<{
     .where(and(eq(videos.status, "publishing"), like(videos.igMediaId, "ZER-%")));
 
   for (const row of inFlight) {
-    const res = await checkZernioPost(row.igMediaId!);
+    const res = await checkZernioPost(row.igMediaId!, row.userId);
     if (!res) continue;
     if (res.ok) {
       await db
