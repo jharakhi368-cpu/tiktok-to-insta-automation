@@ -6,7 +6,7 @@
  * publish resolves as SIMULATED, which the UI labels honestly.
  */
 
-import { KEYS, getSetting, peekSetting } from "./settings";
+import { KEYS, getSetting, isSingleTenant, peekSetting } from "./settings";
 import {
   primeZernio,
   publishViaZernio,
@@ -19,8 +19,13 @@ const GRAPH = "https://graph.facebook.com/v21.0";
 export type IgConfig = { token: string; userId: string };
 
 export async function igConfig(who?: string | null): Promise<IgConfig | null> {
-  const token = (await getSetting(KEYS.igToken, who)) || process.env.IG_ACCESS_TOKEN || null;
-  const userId = (await getSetting(KEYS.igUserId, who)) || process.env.IG_BUSINESS_ACCOUNT_ID || null;
+  const ownToken = await getSetting(KEYS.igToken, who);
+  const ownUserId = await getSetting(KEYS.igUserId, who);
+  // environment defaults only apply to a solo deployment
+  const shared = await isSingleTenant();
+  const token = ownToken || (shared ? process.env.IG_ACCESS_TOKEN || null : null);
+  const userId =
+    ownUserId || (shared ? process.env.IG_BUSINESS_ACCOUNT_ID || null : null);
   return token && userId ? { token, userId } : null;
 }
 
@@ -125,8 +130,11 @@ export async function publishToInstagram(input: {
   shareToStory?: boolean;
   firstComment?: boolean;
 }): Promise<PublishResult> {
-  // Zernio first — one POST, no Meta app, no container polling
-  const z = await zernioConfig();
+  // Zernio first — one POST, no Meta app, no container polling.
+  // The video's owning account must drive credential resolution: calling
+  // zernioConfig() with no user fell back to "the first account", so every
+  // tenant's publish ran as whoever signed up first.
+  const z = await zernioConfig(input.userId);
   if (z) return publishViaZernio(z, input as Parameters<typeof publishViaZernio>[1]);
 
   const cfg = await igConfig(input.userId);

@@ -26,7 +26,7 @@ async function state(userId?: string | null) {
         ? "zernio"
         : s[KEYS.igToken]
           ? "console"
-          : igReady()
+          : igReady(userId)
             ? "env"
             : null,
       username: s[KEYS.igUsername] ?? null,
@@ -124,7 +124,7 @@ export async function POST(req: Request) {
       await setSetting(KEYS.igUsername, chosen!.username ?? null, user.id);
       await primeIg(user.id);
 
-      return NextResponse.json({ ok: true, ...(await state()) });
+      return NextResponse.json({ ok: true, ...(await state(user.id)) });
     }
 
     // ── Meta Graph API (advanced) ────────────────────────────────
@@ -156,7 +156,7 @@ export async function POST(req: Request) {
     if (check.username) await setSetting(KEYS.igUsername, check.username, user.id);
     await primeIg(user.id);
 
-    return NextResponse.json({ ok: true, ...(await state()) });
+    return NextResponse.json({ ok: true, ...(await state(user.id)) });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "link failed" },
