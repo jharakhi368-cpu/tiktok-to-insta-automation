@@ -2,6 +2,7 @@
 
 import type { Env, VideoDTO } from "@/lib/types";
 import { hhmmss } from "@/lib/ui";
+import NotificationBell from "./NotificationBell";
 
 function Led({ label, on }: { label: string; on: boolean }) {
   return (
@@ -53,9 +54,7 @@ export default function StatusBar({
   videos: VideoDTO[];
   fault: string | null;
 }) {
-  const armed = videos.filter(
-    (v) => v.status === "scheduled" || v.status === "publishing" || v.status === "reconciling",
-  ).length;
+  const armed = videos.filter((v) => v.status === "scheduled" || v.status === "publishing").length;
   const posted = videos.filter((v) => v.status === "published").length;
   const intake = videos.filter((v) => v.status === "intake" || v.status === "ready").length;
 
@@ -87,6 +86,9 @@ export default function StatusBar({
           <Stat label="Scheduled" value={armed} tone="amber" />
           <Stat label="Posted" value={posted} tone="green" />
           <Stat label="Inbox" value={intake} tone="grey" />
+          <div className="flex items-center gap-4 pb-1">
+            <NotificationBell />
+          </div>
           <div className="flex flex-col gap-2 pb-1">
             <Led label="Scheduler" on={Boolean(env?.scheduler)} />
           </div>

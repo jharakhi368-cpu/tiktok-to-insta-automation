@@ -105,6 +105,24 @@ export const otps = pgTable("otps", {
 
 export type Otp = typeof otps.$inferSelect;
 
+/**
+ * A Web Push subscription for one browser on one device.
+ * The endpoint is unique per subscription; keys are the encryption keys
+ * needed to encrypt the payload for that specific browser.
+ */
+export const pushSubscriptions = pgTable("push_subscriptions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull(),
+  endpoint: text("endpoint").notNull(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export type PushSubscription = typeof pushSubscriptions.$inferSelect;
+
 export type User = typeof users.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
 
