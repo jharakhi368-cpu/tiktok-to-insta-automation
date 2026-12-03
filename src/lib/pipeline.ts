@@ -70,14 +70,29 @@ async function announcePublishResult(
   detail: string,
   mediaId?: string | null,
 ): Promise<void> {
-  const { notifyPublishResult } = await import("./notify");
-  await announcePublishResult(null, "", "failed", "");
-  const icon = kind === "published" ? "✅" : "❌";
-  await sendPushToUser(
-    userId ?? "",
-    `${icon} REELAY — ${kind === "published" ? "Reel published" : "Reel failed"}`,
-    kind === "published" ? `"${title}" is live on Instagram.` : `Failed: ${detail}`,
-  );
+  try {
+    const { notifyPublishResult } = await import("./notify");
+    await notifyPublishResult({
+      videoId: "",
+      userId,
+      title,
+      kind,
+      mediaId: mediaId ?? null,
+      error: kind === "failed" ? detail : null,
+      detail: kind === "published" ? detail : null,
+    });
+  } catch {
+    /* never break publishing over a notification */
+  }
+  try {
+    await sendPushToUser(
+      userId ?? "",
+      `${kind === "published" ? "\u2705" : "\u274c"} REELAY \u2014 ${kind === "published" ? "Reel published" : "Reel failed"}`,
+      kind === "published" ? `"${title}" is live on Instagram.` : `Failed: ${detail}`,
+    );
+  } catch {
+    /* push is best-effort */
+  }
 }
 
 export async function publishVideo(v: Video): Promise<Video> {
