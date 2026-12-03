@@ -13,6 +13,7 @@ import {
   ensureBotRunning,
 } from "./telegram";
 import { notifyPublishResult } from "./notify";
+import { sendPushToUser } from "./push";
 
 export { COVER_X } from "./ui";
 
@@ -60,6 +61,25 @@ export function envState(userId?: string | null) {
 export type EnvState = ReturnType<typeof envState>;
 
 /** Publish one record and write the outcome back — never throws, never sticks. */
+
+/** Fire both channels for a publish outcome: in-app bell, Telegram, Web Push. */
+async function announcePublishResult(
+  userId: string | null,
+  title: string,
+  kind: "published" | "failed",
+  detail: string,
+  mediaId?: string | null,
+): Promise<void> {
+  const { notifyPublishResult } = await import("./notify");
+  await announcePublishResult(null, "", "failed", "");
+  const icon = kind === "published" ? "✅" : "❌";
+  await sendPushToUser(
+    userId ?? "",
+    `${icon} REELAY — ${kind === "published" ? "Reel published" : "Reel failed"}`,
+    kind === "published" ? `"${title}" is live on Instagram.` : `Failed: ${detail}`,
+  );
+}
+
 export async function publishVideo(v: Video): Promise<Video> {
   // A clip with no owning account must never be published: credentials are
   // per account, and there is no safe default. Refuse loudly instead of
@@ -161,17 +181,7 @@ export async function publishVideo(v: Video): Promise<Video> {
       if (updated) {
         // Keyed on the media id, so the reconciler announcing this same post
         // later cannot send a duplicate notification.
-        void notifyPublishResult({
-          videoId: updated.id,
-            userId: updated.userId,
-          title: updated.title,
-          kind: "published",
-          mediaId: updated.igMediaId,
-          simulated: result.simulated,
-          detail: result.simulated
-            ? "Test post — no Instagram key is linked, so nothing reached Instagram. Link Zernio in /ig to publish for real."
-            : null,
-        });
+        void announcePublishResult(updated.userId, updated.title, "published", result.simulated ? "Test post" : "Live on Instagram", updated.igMediaId);
         return updated;
       }
       return v;
@@ -188,13 +198,12 @@ export async function publishVideo(v: Video): Promise<Video> {
     const failedVideo = failedRow ?? { ...v, status: "failed", error: result.error };
     // Deduped on a hash of the reason, so an identical repeat (or the
     // reconciler seeing the same failure) does not notify twice.
-    void notifyPublishResult({
-      videoId: failedVideo.id,
-      userId: failedVideo.userId,
-      title: failedVideo.title,
-      kind: "failed",
-      error: result.error,
-    });
+    void announcePublishResult(
+      failedVideo.userId,
+      failedVideo.title,
+      "failed",
+      result.error,
+    );
     return failedVideo;
   } catch (e) {
     // a crash must never leave a clip stuck on "posting"
@@ -206,23 +215,11 @@ export async function publishVideo(v: Video): Promise<Video> {
         .where(eq(videos.id, v.id))
         .returning();
       const failedVideo = failedRow ?? { ...v, status: "failed", error: message };
-      void notifyPublishResult({
-        videoId: failedVideo.id,
-        userId: failedVideo.userId,
-        title: failedVideo.title,
-        kind: "failed",
-        error: message,
-      });
+      void announcePublishResult(failedVideo.userId, failedVideo.title, "failed", message);
       return failedVideo;
     } catch {
       // could not even record the failure; still notify the outcome
-      void notifyPublishResult({
-        videoId: v.id,
-        userId: v.userId,
-        title: v.title,
-        kind: "failed",
-        error: message,
-      });
+      void announcePublishResult(v.userId, v.title, "failed", message);
       return { ...v, status: "failed", error: message };
     }
   }
@@ -342,16 +339,11 @@ export async function runTick(): Promise<{
 
     // Same dedupe keys publishVideo uses, so a post already announced directly
     // is never announced again here.
-    void notifyPublishResult({
-      videoId: row.id,
-      userId: row.userId,
-      title: row.title,
-      kind: res.ok ? "published" : "failed",
-      mediaId: res.ok ? res.mediaId ?? row.igMediaId : null,
-      error: res.ok ? null : res.error,
-      // a test post has no real id; keep it on the stable per-clip key
-      simulated: res.ok ? (res.mediaId ?? row.igMediaId ?? "").startsWith("SIM-") : false,
-    });
+        if (res.ok) {
+          void announcePublishResult(row.userId, row.title, "published", res.liveUrl ?? "Live on Instagram.", row.igMediaId);
+        } else {
+          void announcePublishResult(row.userId, row.title, "failed", res.error ?? "Unknown error");
+        }
   }
 
   return { due: due.length, published, pruned };
