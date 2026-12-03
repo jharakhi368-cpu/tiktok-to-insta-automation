@@ -121,14 +121,23 @@ export const notifications = pgTable(
   "notifications",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    videoId: uuid("video_id").notNull(),
-    /** "published" | "failed" — only real publish outcomes are recorded */
+    /** owning account - each user sees only their own notifications */
+    userId: uuid("user_id").notNull(),
+    videoId: uuid("video_id"),
+    /** "published" | "failed" - only real publish outcomes are recorded */
     kind: text("kind").notNull(),
     /** stable identity of THIS outcome (media id, or a hash of the error) */
     fingerprint: text("fingerprint").notNull(),
+    /** the reel title */
+    title: text("title").notNull(),
+    /** the detail line (live URL, failure reason, etc.) */
+    detail: text("detail"),
+    /** short display body used for the Telegram notification */
     body: text("body").notNull(),
-    /** "sent" | "skipped" (no channel configured) — never loses the dedupe row */
+    /** "sent" | "skipped" (no channel configured) */
     delivery: text("delivery").notNull().default("sent"),
+    /** the operator has seen this notification */
+    read: boolean("read").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
