@@ -5,6 +5,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -13,8 +14,6 @@ export const VIDEO_STATUSES = [
   "ready",
   "scheduled",
   "publishing",
-  /** held by one scheduler tick while it resolves an accepted-but-unconfirmed post */
-  "reconciling",
   "published",
   "failed",
 ] as const;
@@ -45,15 +44,6 @@ export const videos = pgTable("videos", {
   firstComment: boolean("first_comment").notNull().default(true),
   shareToStory: boolean("share_to_story").notNull().default(false),
   error: text("error"),
-  /**
-   * Which outcome has already been announced for this attempt — "success" or
-   * "failure". Written by an atomic claim before the notification is sent, so
-   * two concurrent scheduler ticks (the browser's /api/tick and the server
-   * interval) can never send the same message twice. Cleared when a new
-   * publish attempt starts, so a genuine retry is announced again.
-   */
-  notifyState: text("notify_state"),
-  notifiedAt: timestamp("notified_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -117,6 +107,36 @@ export type Otp = typeof otps.$inferSelect;
 
 export type User = typeof users.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
+
+
+/**
+ * Delivery log for publish-result notifications.
+ *
+ * The unique (videoId, kind, fingerprint) key is what prevents duplicates:
+ * concurrent scheduler ticks, a browser tick racing the server interval, or a
+ * publish that is also reconciled later all resolve to the same key, and only
+ * the first insert wins. Notification is sent only on a fresh insert.
+ */
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    videoId: uuid("video_id").notNull(),
+    /** "published" | "failed" — only real publish outcomes are recorded */
+    kind: text("kind").notNull(),
+    /** stable identity of THIS outcome (media id, or a hash of the error) */
+    fingerprint: text("fingerprint").notNull(),
+    body: text("body").notNull(),
+    /** "sent" | "skipped" (no channel configured) — never loses the dedupe row */
+    delivery: text("delivery").notNull().default("sent"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => ({
+    dedupe: uniqueIndex("notifications_dedupe_idx").on(t.videoId, t.kind, t.fingerprint),
+  }),
+);
 
 export type Video = typeof videos.$inferSelect;
 export type NewVideo = typeof videos.$inferInsert;

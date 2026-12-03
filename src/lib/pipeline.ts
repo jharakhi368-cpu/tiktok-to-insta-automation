@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, like, lt, lte, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, like, lt, lte, sql } from "drizzle-orm";
 import { checkZernioPost } from "./zernio";
 import { db } from "@/db";
 import { videos, type Video } from "@/db/schema";
@@ -11,8 +11,8 @@ import {
   botLastError,
   botPolling,
   ensureBotRunning,
-  notifyChat,
 } from "./telegram";
+import { notifyPublishResult } from "./notify";
 
 export { COVER_X } from "./ui";
 
@@ -58,62 +58,6 @@ export function envState(userId?: string | null) {
 }
 
 export type EnvState = ReturnType<typeof envState>;
-
-/**
- * Notify the operator about an ACTUAL publishing outcome.
- *
- * Only ever called once a publish attempt has really finished (success or
- * failure) — never for scheduling, queueing or cleanup events.
- *
- * Dedupe is done in the database, not in memory, so it survives restarts and
- * survives the two independent tick sources (the console's /api/tick and the
- * server-side interval) running at the same time:
- *
- *   1. atomically claim the outcome for this row
- *   2. send
- *   3. if the send failed, release the claim so a later attempt can retry
- *
- * A row that is re-published clears its claim first (see beginAttempt), so a
- * genuine retry is announced again instead of being swallowed.
- */
-export async function notifyPublishResult(
-  id: string,
-  kind: "success" | "failure",
-  text: string,
-): Promise<boolean> {
-  try {
-    const claimed = await db
-      .update(videos)
-      .set({ notifyState: kind, notifiedAt: new Date() })
-      .where(and(eq(videos.id, id), isNull(videos.notifyState)))
-      .returning({ id: videos.id });
-    if (!claimed.length) return false; // already announced for this attempt
-
-    const sent = await notifyChat(text);
-    if (!sent) {
-      // release so the next tick can retry rather than losing the message
-      await db
-        .update(videos)
-        .set({ notifyState: null, notifiedAt: null })
-        .where(and(eq(videos.id, id), eq(videos.notifyState, kind)));
-    }
-    return sent;
-  } catch {
-    return false; // a notification must never break publishing
-  }
-}
-
-/** A new publish attempt starts: allow this outcome to be announced again. */
-async function beginAttempt(id: string): Promise<void> {
-  try {
-    await db
-      .update(videos)
-      .set({ notifyState: null, notifiedAt: null })
-      .where(eq(videos.id, id));
-  } catch {
-    /* non-critical */
-  }
-}
 
 /** Publish one record and write the outcome back — never throws, never sticks. */
 export async function publishVideo(v: Video): Promise<Video> {
@@ -171,8 +115,6 @@ export async function publishVideo(v: Video): Promise<Video> {
       }
     }
 
-    // a new attempt: allow this outcome to be announced again
-    await beginAttempt(v.id);
     await db
       .update(videos)
       .set({ status: "publishing", error: null })
@@ -217,26 +159,24 @@ export async function publishVideo(v: Video): Promise<Video> {
         .returning();
 
       if (updated) {
-void notifyPublishResult(
-          updated.id,
-          "success",
-          [
-            result.simulated ? "📤 Test post" : "✅ Reel published",
-            `"${updated.title}"`,
-            result.simulated
-              ? "Instagram is not linked, so nothing was sent to Instagram."
-              : "Live on Instagram.",
-            updated.igMediaId ? `id ${updated.igMediaId}` : null,
-          ]
-            .filter(Boolean)
-            .join("\n"),
-        );
+        // Keyed on the media id, so the reconciler announcing this same post
+        // later cannot send a duplicate notification.
+        void notifyPublishResult({
+          videoId: updated.id,
+          title: updated.title,
+          kind: "published",
+          mediaId: updated.igMediaId,
+          simulated: result.simulated,
+          detail: result.simulated
+            ? "Test post — no Instagram key is linked, so nothing reached Instagram. Link Zernio in /ig to publish for real."
+            : null,
+        });
         return updated;
       }
       return v;
     }
 
-    const [failed] = await db
+    const [failedRow] = await db
       .update(videos)
       .set({
         status: "failed",
@@ -244,32 +184,41 @@ void notifyPublishResult(
       })
       .where(eq(videos.id, v.id))
       .returning();
-    const outcome = failed ?? { ...v, status: "failed", error: result.error };
-    void notifyPublishResult(
-      outcome.id,
-      "failure",
-      `❌ Reel failed to publish\n"${outcome.title}"\nReason: ${
-        result.error ?? "unknown error"
-      }`,
-    );
-    return outcome;
+    const failedVideo = failedRow ?? { ...v, status: "failed", error: result.error };
+    // Deduped on a hash of the reason, so an identical repeat (or the
+    // reconciler seeing the same failure) does not notify twice.
+    void notifyPublishResult({
+      videoId: failedVideo.id,
+      title: failedVideo.title,
+      kind: "failed",
+      error: result.error,
+    });
+    return failedVideo;
   } catch (e) {
     // a crash must never leave a clip stuck on "posting"
     const message = e instanceof Error ? e.message : "publish failed";
     try {
-      const [failed] = await db
+      const [failedRow] = await db
         .update(videos)
         .set({ status: "failed", error: message })
         .where(eq(videos.id, v.id))
         .returning();
-      const outcome = failed ?? { ...v, status: "failed", error: message };
-      void notifyPublishResult(
-        outcome.id,
-        "failure",
-        `❌ Reel failed to publish\n"${outcome.title}"\nReason: ${message}`,
-      );
-      return outcome;
+      const failedVideo = failedRow ?? { ...v, status: "failed", error: message };
+      void notifyPublishResult({
+        videoId: failedVideo.id,
+        title: failedVideo.title,
+        kind: "failed",
+        error: message,
+      });
+      return failedVideo;
     } catch {
+      // could not even record the failure; still notify the outcome
+      void notifyPublishResult({
+        videoId: v.id,
+        title: v.title,
+        kind: "failed",
+        error: message,
+      });
       return { ...v, status: "failed", error: message };
     }
   }
@@ -285,7 +234,7 @@ export async function clearHistory(scope: "history" | "all" = "history"): Promis
       ? await db.delete(videos).returning({ id: videos.id })
       : await db
           .delete(videos)
-          .where(inArray(videos.status, ["published", "failed", "publishing", "reconciling"]))
+          .where(inArray(videos.status, ["published", "failed", "publishing"]))
           .returning({ id: videos.id });
   return removed.length;
 }
@@ -336,8 +285,8 @@ export async function runTick(): Promise<{
   await primeIg();
 
   // keep the inbox uncluttered — sweep unowned clips on every tick
-  // Cleanup only, and deliberately silent: notifications are reserved for
-  // actual publishing outcomes, not housekeeping or scheduling events.
+  // Cleanup is deliberately NOT notified: notifications report publish results
+  // only, so a routine sweep never shows up as an alert.
   const pruned = await pruneUnowned();
 
   const now = new Date();
@@ -362,64 +311,43 @@ export async function runTick(): Promise<{
   }
 
   // finish anything Zernio is still working on, and surface real failures
-    // Atomically move each in-flight row to a private state so two
-    // concurrent ticks can never both resolve - and both announce - the same post.
-    const inFlight = await db
+  const inFlight = await db
+    .select()
+    .from(videos)
+    .where(and(eq(videos.status, "publishing"), like(videos.igMediaId, "ZER-%")));
+
+  for (const row of inFlight) {
+    const res = await checkZernioPost(row.igMediaId!, row.userId);
+    if (!res) continue;
+
+    // Guard the flip on the status we read. Without it two concurrent ticks
+    // (the server interval and a browser /api/tick) can both resolve the same
+    // row and notify it twice.
+    const [flipped] = await db
       .update(videos)
-      .set({ status: "reconciling" })
-      .where(
-        and(
-          eq(videos.status, "publishing"),
-          like(videos.igMediaId, "ZER-%"),
-          isNull(videos.notifyState),
-        )
+      .set(
+        res.ok
+          ? { status: "published", publishedAt: new Date(), error: null }
+          : { status: "failed", error: res.error },
       )
-      .returning();
-      for (const row of inFlight) {
-        const res = await checkZernioPost(row.igMediaId!, row.userId);
+      .where(and(eq(videos.id, row.id), eq(videos.status, "publishing")))
+      .returning({ id: videos.id });
+    if (!flipped) continue; // another tick already resolved this one
 
-        // Inconclusive (still transcoding, or a transient provider/network
-        // error): hand the row back so a later tick retries it. Without this a
-        // claimed row would sit in "reconciling" and never resolve.
-        if (!res) {
-          await db
-            .update(videos)
-            .set({ status: "publishing" })
-            .where(eq(videos.id, row.id));
-          continue;
-        }
+    if (res.ok) published += 1;
 
-        if (res.ok) {
-          await db
-            .update(videos)
-            .set({ status: "published", publishedAt: new Date(), error: null })
-            .where(eq(videos.id, row.id));
-          published += 1;
-          void notifyPublishResult(
-            row.id,
-            "success",
-            [
-              "✅ Reel published",
-              `"${row.title}"`,
-              "Live on Instagram.",
-              row.igMediaId ? `id ${row.igMediaId}` : null,
-            ]
-              .filter(Boolean)
-              .join("\n"),
-          );
-        } else {
-          const reason = res.error ?? "unknown error";
-          await db
-            .update(videos)
-            .set({ status: "failed", error: reason })
-            .where(eq(videos.id, row.id));
-          void notifyPublishResult(
-            row.id,
-            "failure",
-            `❌ Reel failed to publish\n"${row.title}"\nReason: ${reason}`,
-          );
-        }
-      }
+    // Same dedupe keys publishVideo uses, so a post already announced directly
+    // is never announced again here.
+    void notifyPublishResult({
+      videoId: row.id,
+      title: row.title,
+      kind: res.ok ? "published" : "failed",
+      mediaId: res.ok ? res.mediaId ?? row.igMediaId : null,
+      error: res.ok ? null : res.error,
+      // a test post has no real id; keep it on the stable per-clip key
+      simulated: res.ok ? (res.mediaId ?? row.igMediaId ?? "").startsWith("SIM-") : false,
+    });
+  }
 
   return { due: due.length, published, pruned };
 }
