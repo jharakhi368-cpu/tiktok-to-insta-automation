@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Bell } from "lucide-react";
+import { usePushSubscription } from "./usePush";
 
 type Notification = {
   id: string;
@@ -14,6 +15,7 @@ type Notification = {
 
 export default function NotificationBell() {
   const [items, setItems] = useState<Notification[]>([]);
+  const pushStatus = usePushSubscription();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -77,7 +79,7 @@ export default function NotificationBell() {
       {open ? (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-full z-50 mt-2 w-[340px] max-w-[calc(100vw-24px)] rounded-2xl border border-line bg-panel shadow-[0_20px_50px_-16px_rgba(0,0,0,0.7)]">
+          <div className="fixed right-2 top-14 z-50 w-[calc(100vw-16px)] max-w-[340px] rounded-2xl border border-line bg-panel shadow-[0_20px_50px_-16px_rgba(0,0,0,0.7)] sm:absolute sm:top-full sm:mt-2 sm:w-[340px]">
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <span className="text-[13px] font-semibold">Notifications</span>
               {unread > 0 ? (
