@@ -122,6 +122,15 @@ export async function POST(req: Request) {
     }
 
     // switch between webhook mode (free hosts that sleep) and long polling
+    if (body.action === "notifications") {
+      const enabled = body.enabled !== false;
+      await setSetting(
+        KEYS.notificationsEnabled,
+        enabled ? "true" : "false",
+      );
+      return NextResponse.json({ ok: true, notificationsEnabled: enabled });
+    }
+
     if (body.action === "webhook") {
       return NextResponse.json(await setWebhookMode(body));
     }
