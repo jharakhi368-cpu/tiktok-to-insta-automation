@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 import { db } from "@/db";
 import { notifications } from "@/db/schema";
 import { notifyChat } from "./telegram";
+import { KEYS, getSetting } from "./settings";
 
 /**
  * Publish-result notifications, deduplicated in the database.
@@ -44,6 +45,7 @@ function fingerprintFor(kind: Kind, outcome: {
  */
 export async function notifyPublishResult(args: {
   videoId: string;
+    userId: string | null;
   title: string;
   kind: Kind;
   mediaId?: string | null;
@@ -53,15 +55,22 @@ export async function notifyPublishResult(args: {
   /** true when no Instagram key is linked and nothing really reached IG */
   simulated?: boolean;
 }): Promise<boolean> {
-  const { videoId, title, kind, mediaId, error, detail, simulated } = args;
+  const { videoId, userId, title, kind, mediaId, error, detail, simulated } = args;
   const fingerprint = fingerprintFor(kind, { mediaId, error, simulated });
 
+  let handle: string | null = null;
+  try {
+    handle = await getSetting(KEYS.igUsername, userId);
+  } catch {
+    /* the notification still works without a handle */
+  }
+  const to = handle ? "@" + handle.replace(/^@/, "") : "your account";
   const body =
     kind === "published"
-      ? `✅ Reel published — "${title}"${mediaId ? `\nPost: ${mediaId}` : ""}${
+      ? `✅ Reel published\n🎬 ${title}\n👤 Published to: ${to}${
           detail ? `\n${detail}` : ""
         }`
-      : `❌ Reel failed — "${title}"\nReason: ${error || "Unknown error"}`;
+      : `❌ Reel failed to publish\n🎬 ${title}\n👤 ${to}\n⚠️ Reason: ${error || "Unknown error"}`;
 
   // Claim the row first. A conflict means this exact outcome was already
   // announced, so we skip without sending anything.

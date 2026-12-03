@@ -163,6 +163,7 @@ export async function publishVideo(v: Video): Promise<Video> {
         // later cannot send a duplicate notification.
         void notifyPublishResult({
           videoId: updated.id,
+            userId: updated.userId,
           title: updated.title,
           kind: "published",
           mediaId: updated.igMediaId,
@@ -189,6 +190,7 @@ export async function publishVideo(v: Video): Promise<Video> {
     // reconciler seeing the same failure) does not notify twice.
     void notifyPublishResult({
       videoId: failedVideo.id,
+      userId: failedVideo.userId,
       title: failedVideo.title,
       kind: "failed",
       error: result.error,
@@ -206,6 +208,7 @@ export async function publishVideo(v: Video): Promise<Video> {
       const failedVideo = failedRow ?? { ...v, status: "failed", error: message };
       void notifyPublishResult({
         videoId: failedVideo.id,
+        userId: failedVideo.userId,
         title: failedVideo.title,
         kind: "failed",
         error: message,
@@ -215,6 +218,7 @@ export async function publishVideo(v: Video): Promise<Video> {
       // could not even record the failure; still notify the outcome
       void notifyPublishResult({
         videoId: v.id,
+        userId: v.userId,
         title: v.title,
         kind: "failed",
         error: message,
@@ -340,6 +344,7 @@ export async function runTick(): Promise<{
     // is never announced again here.
     void notifyPublishResult({
       videoId: row.id,
+      userId: row.userId,
       title: row.title,
       kind: res.ok ? "published" : "failed",
       mediaId: res.ok ? res.mediaId ?? row.igMediaId : null,

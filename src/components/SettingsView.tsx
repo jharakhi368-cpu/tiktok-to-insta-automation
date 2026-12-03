@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ExternalLink, Mail, Eye, EyeOff } from "lucide-react";
 import { useConsole } from "./console-context";
-import { SectionHead } from "./bits";
+import { SectionHead, Toggle } from "./bits";
 
 type Me = { user: { id: string; email: string } | null };
 type EmailState = { configured: boolean; source: "stored" | "env" | null };
@@ -14,6 +14,7 @@ export default function SettingsView() {
   const router = useRouter();
 
   const [email, setEmail] = useState<string | null>(null);
+  const [notifEnabled, setNotifEnabled] = useState(true);
   const [key, setKey] = useState("");
   const [reveal, setReveal] = useState(false);
   const [state, setState] = useState<EmailState>({ configured: false, source: null });
@@ -91,7 +92,27 @@ export default function SettingsView() {
       </div>
 
       {/* ── email delivery ─────────────────────────── */}
-      <div className="mt-7">
+      
+      <div className="mt-6">
+        <SectionHead num="12" title="Telegram notifications" />
+        <div className="glass mt-4 rounded-2xl border border-line p-4">
+          <Toggle
+            checked={notifEnabled}
+            onChange={async (v) => {
+              setNotifEnabled(v);
+              await fetch("/api/settings", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "notifications", enabled: v }),
+              });
+              notify(v ? "Telegram notifications on" : "Telegram notifications off");
+            }}
+            label="Notify me when a reel is published or fails"
+            hint="Sends a Telegram message with the result and the reason on failure."
+          />
+        </div>
+      </div>
+<div className="mt-7">
         <SectionHead
           num="14"
           title="Email delivery"
