@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import NotificationBell from "./NotificationBell";
 import { useEffect, useState } from "react";
 import { useConsole } from "./console-context";
 
@@ -103,6 +104,7 @@ export default function Nav() {
       </div>
 
       <div className="flex items-center gap-4 py-2">
+        <NotificationBell />
         <SignOut />
         <span className="flex items-center gap-2">
           <span
