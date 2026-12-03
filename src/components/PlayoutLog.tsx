@@ -69,7 +69,11 @@ export default function PlayoutLog({
   env: Env | null;
 }) {
   const upcoming = videos
-    .filter((v) => (v.status === "scheduled" || v.status === "publishing") && v.scheduledAt)
+    .filter(
+    (v) =>
+      (v.status === "scheduled" || v.status === "publishing" || v.status === "reconciling") &&
+      v.scheduledAt,
+  )
     .sort((a, b) => +new Date(a.scheduledAt!) - +new Date(b.scheduledAt!));
 
   const history = videos
