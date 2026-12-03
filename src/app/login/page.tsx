@@ -113,11 +113,11 @@ export default function LoginPage() {
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden px-5 py-10">
       <div
         aria-hidden="true"
-        className="blob -left-40 -top-40 h-[520px] w-[520px] bg-[#0071e3]/22"
+        className="blob -left-40 -top-40 h-[520px] w-[520px] bg-[#d9c7a7]/10"
       />
       <div
         aria-hidden="true"
-        className="blob -right-32 bottom-[-20%] h-[460px] w-[460px] bg-[#1f9d4a]/16"
+        className="blob -right-32 bottom-[-20%] h-[460px] w-[460px] bg-[#8b7bb5]/10"
         style={{ animationDelay: "-11s" }}
       />
 

@@ -65,12 +65,7 @@ export async function DELETE(req: Request) {
       ? await db.delete(videos).where(mine).returning({ id: videos.id })
       : await db
           .delete(videos)
-          .where(and(mine, inArray(videos.status, [
-            "published",
-            "failed",
-            "publishing",
-            "reconciling",
-          ])))
+          .where(and(mine, inArray(videos.status, ["published", "failed", "publishing"])))
           .returning({ id: videos.id });
 
     return NextResponse.json({

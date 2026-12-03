@@ -66,9 +66,7 @@ const TABLES = [
      "share_to_story" boolean DEFAULT false NOT NULL,
      "error" text,
      "created_at" timestamp with time zone DEFAULT now() NOT NULL,
-     "user_id" uuid DEFAULT '${SENTINEL}' NOT NULL,
-     "notify_state" text,
-     "notified_at" timestamp with time zone
+     "user_id" uuid DEFAULT '${SENTINEL}' NOT NULL
    )`,
 ];
 
@@ -76,8 +74,6 @@ const TABLES = [
 const LATER_COLUMNS = [
   `ALTER TABLE "videos" ADD COLUMN IF NOT EXISTS "user_id" uuid DEFAULT '${SENTINEL}' NOT NULL`,
   `ALTER TABLE "settings" ADD COLUMN IF NOT EXISTS "user_id" uuid DEFAULT '${SENTINEL}' NOT NULL`,
-  `ALTER TABLE "videos" ADD COLUMN IF NOT EXISTS "notify_state" text`,
-  `ALTER TABLE "videos" ADD COLUMN IF NOT EXISTS "notified_at" timestamp with time zone`,
 ];
 
 const redact = (s) =>
