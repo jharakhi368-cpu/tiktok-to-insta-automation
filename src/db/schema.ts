@@ -13,6 +13,8 @@ export const VIDEO_STATUSES = [
   "ready",
   "scheduled",
   "publishing",
+  /** held by one scheduler tick while it resolves an accepted-but-unconfirmed post */
+  "reconciling",
   "published",
   "failed",
 ] as const;
@@ -43,6 +45,15 @@ export const videos = pgTable("videos", {
   firstComment: boolean("first_comment").notNull().default(true),
   shareToStory: boolean("share_to_story").notNull().default(false),
   error: text("error"),
+  /**
+   * Which outcome has already been announced for this attempt — "success" or
+   * "failure". Written by an atomic claim before the notification is sent, so
+   * two concurrent scheduler ticks (the browser's /api/tick and the server
+   * interval) can never send the same message twice. Cleared when a new
+   * publish attempt starts, so a genuine retry is announced again.
+   */
+  notifyState: text("notify_state"),
+  notifiedAt: timestamp("notified_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

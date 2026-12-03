@@ -260,14 +260,32 @@ async function edit(chatId: string, messageId: number, text: string, keyboard?: 
 
 /* ── notification out to the chat ───────────────────────────── */
 
-export async function notifyChat(text: string): Promise<void> {
-  const chatId = g.__reelayBot?.chatId ?? (await getSetting(KEYS.tgChatId));
-  if (!chatId || !g.__reelayBot) return;
+/**
+ * Send a message to the operator's chat.
+ *
+ * Returns true only when Telegram actually accepted it — callers use that to
+ * decide whether a notification claim can be released for a later retry.
+ * Works whenever a token and chat id exist, not only while the long-poller is
+ * running, so a notification is not lost because polling happened to be down.
+ */
+export async function notifyChat(text: string): Promise<boolean> {
   try {
+    const token = g.__reelayBot?.token ?? (await resolveToken());
+    const chatId = g.__reelayBot?.chatId ?? (await getSetting(KEYS.tgChatId));
+    if (!token || !chatId) return false;
+
     // no parse_mode: titles are operator text and may contain markup characters
-    await api("sendMessage", { chat_id: chatId, text });
+    const res = await fetch(`${API}/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    return res.ok;
   } catch {
-    /* never fail a publish over a notification */
+    // never fail a publish over a notification
+    return false;
   }
 }
 

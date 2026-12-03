@@ -53,7 +53,9 @@ export default function StatusBar({
   videos: VideoDTO[];
   fault: string | null;
 }) {
-  const armed = videos.filter((v) => v.status === "scheduled" || v.status === "publishing").length;
+  const armed = videos.filter(
+    (v) => v.status === "scheduled" || v.status === "publishing" || v.status === "reconciling",
+  ).length;
   const posted = videos.filter((v) => v.status === "published").length;
   const intake = videos.filter((v) => v.status === "intake" || v.status === "ready").length;
 

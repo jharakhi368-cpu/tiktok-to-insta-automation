@@ -10,6 +10,7 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
   ready: { label: "READY", tone: "grey" },
   scheduled: { label: "SCHEDULED", tone: "amber" },
   publishing: { label: "POSTING", tone: "amber" },
+  reconciling: { label: "CONFIRMING", tone: "amber" },
   published: { label: "POSTED", tone: "green" },
   failed: { label: "FAILED", tone: "red" },
 };
