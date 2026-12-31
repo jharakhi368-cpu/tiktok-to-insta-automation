@@ -63,7 +63,21 @@ export async function applySchema(): Promise<void> {
     `ALTER TABLE "settings" ADD COLUMN IF NOT EXISTS "user_id" uuid DEFAULT '00000000-0000-0000-0000-000000000000' NOT NULL`,
   ];
 
-  for (const statement of statements) {
-    await db.execute(sql.raw(statement));
+  // Neon free tier suspends the compute instance when idle. The first
+  // connection can fail while it spins back up, so retry with backoff.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+    try {
+      for (const statement of statements) {
+        await db.execute(sql.raw(statement));
+      }
+      return; // all succeeded
+    } catch {
+      // Neon is waking up - retry
+    }
   }
+  // all attempts failed - log clearly so the operator knows
+  console.error("[auto-migrate] all 3 attempts failed - Neon may be suspended");
 }
