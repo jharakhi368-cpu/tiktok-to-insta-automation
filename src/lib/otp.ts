@@ -246,6 +246,30 @@ export async function requestOtp(rawEmail: string): Promise<OtpResult> {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
     return { ok: false, error: "Enter a valid email address." };
   }
+  return requestOtpWithRetry(email);
+}
+
+async function requestOtpWithRetry(email: string): Promise<OtpResult> {
+  // Neon's free tier suspends the compute instance when idle. The first
+  // connection can fail with error 53000 while Neon spins back up.
+  // Retry up to 3 times with increasing delay.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) {
+      await new Promise((r) => setTimeout(r, 3000 * attempt));
+    }
+    const result = await requestOtpInner(email);
+    if (result.ok) return result;
+    // only retry on database errors (53000, connection issues), not on
+    // rate limits or validation errors
+    if (/53000|insufficient|connect|ECONNREFUSED/i.test(result.error)) {
+      continue;
+    }
+    return result;
+  }
+  return { ok: false, error: "Database is waking up — please try again in a few seconds." };
+}
+
+async function requestOtpInner(email: string): Promise<OtpResult> {
 
   // Rate limit in memory. The otps table keys on email, so rows upsert rather
   // than accumulate — a DB count would never exceed1 and never trip the limit.

@@ -333,8 +333,12 @@ export async function runTick(): Promise<{
     .where(and(eq(videos.status, "publishing"), like(videos.igMediaId, "ZER-%")));
 
   for (const row of inFlight) {
-    const res = await checkZernioPost(row.igMediaId!, row.userId);
-    if (!res) continue;
+      let res = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt > 0) await new Promise((r) => setTimeout(r, 3000));
+        res = await checkZernioPost(row.igMediaId!, row.userId);
+        if (res) break;
+      }    if (!res) continue;
 
     // Guard the flip on the status we read. Without it two concurrent ticks
     // (the server interval and a browser /api/tick) can both resolve the same
