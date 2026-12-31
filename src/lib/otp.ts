@@ -60,21 +60,36 @@ async function sendCode(email: string, code: string): Promise<SendResult> {
       signal: AbortSignal.timeout(15_000),
     });
 
-    const data = (await res.json().catch(() => ({}))) as { message?: string; name?: string };
+    const data = (await res.json().catch(() => ({}))) as {
+      message?: string;
+      name?: string;
+      statusCode?: number;
+    };
     if (!res.ok) {
-      let message = `Email send failed (${res.status}): ${
-        data.message ?? data.name ?? "unknown Resend error"
-      }`;
+      const rawMessage = data.message ?? data.name ?? `HTTP ${res.status}`;
+      const code = data.statusCode ?? res.status;
 
-      // Resend's onboarding sender only delivers to the address that owns the
-      // Resend account — a common way a *correct* key still fails. Only append
-      // this when the error is actually about the sender, never to a bad key.
-      const senderFault =
-        res.status === 403 || /sender|domain|verif|from address|onboarding/i.test(message);
-      if (senderFault && fromAddress === "onboarding@resend.dev") {
-        message +=
-          " — the default Resend sender only delivers to the email address that owns your Resend account. Sign in with that same address, or set EMAIL_FROM to a sender you have verified.";
+      // Map Resend's own error codes to actionable messages — never
+      // hallucinate a cause that isn't in the actual API response.
+      let action: string | null = null;
+      if (code === 401) {
+        action = "Check that RESEND_API_KEY matches the key shown in your Resend dashboard.";
+      } else if (code === 403) {
+        if (fromAddress === "onboarding@resend.dev") {
+          action =
+            "The default Resend sender (onboarding@resend.dev) only delivers to the email address that owns your Resend account. Either sign in with that same address, or set EMAIL_FROM to a sender you have verified in Resend.";
+        } else {
+          action = "Verify your sending domain in the Resend dashboard.";
+        }
+      } else if (/quota|exceeded|billing|upgrade/i.test(rawMessage)) {
+        // Resend itself returned a quota/billing error — pass it through but
+        // note that the dashboard usage may not match the API key's team.
+        action = "Check that your RESEND_API_KEY belongs to the same Resend team shown in your dashboard. A different team's key will report quota errors even when usage is zero.";
+      } else if (code === 422 || code === 400) {
+        action = "Check the from address and recipient address are valid.";
       }
+
+      const message = `Email delivery failed (${code}): ${rawMessage}${action ? ` — ${action}` : ""}`;
       return { ok: false, error: message };
     }
     return { ok: true };
