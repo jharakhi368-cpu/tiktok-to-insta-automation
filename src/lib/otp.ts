@@ -34,7 +34,7 @@ async function sendCode(email: string, code: string): Promise<SendResult> {
     };
   }
 
-  const from = process.env.EMAIL_FROM ?? "REELAY <onboarding@resend.dev>";
+  const from = process.env.EMAIL_FROM ?? "REELAY <codes@reeplay.new.tg>";
   const fromAddress = from.match(/<([^>]+)>/)?.[1] ?? from;
   if (!FROM_RE.test(fromAddress)) {
     return { ok: false, error: `EMAIL_FROM is not a valid address: ${fromAddress}` };
